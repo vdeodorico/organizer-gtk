@@ -33,6 +33,7 @@ sys.path.insert(0, ROOT)
 import organizer as org  # noqa: E402
 
 TUTTE = "Tutte"
+SEGNAPOSTO = "__segnaposto__"
 AGGIORNA_MS = 3000
 ANIMA_MS = 60
 DND = [Gtk.TargetEntry.new("text/plain", 0, 0)]
@@ -44,7 +45,9 @@ window { background: #15171c; color: #e6e9ef; }
 .linguetta label { color: #aab2c0; font-size: 15px; font-weight: bold; }
 .linguetta-attiva { border-bottom: 3px solid #5aa9ff; }
 .trascinato { border: 2px solid #5aa9ff; }
-.riquadro.spento { opacity: 0.5; }
+.riquadro.spento { opacity: 0.45; }
+.segnaposto { background-color: #2a2f37; border: 2px dashed #8a93a3; border-radius: 8px; }
+.segnaposto-testo { color: #c9d1dc; font-weight: bold; }
 .drop { background-color: rgba(90,169,255,0.30); box-shadow: inset 0 0 0 2px #5aa9ff; }
 .linguetta.drop { background-color: #2f6ea8; }
 .stato-trascino { color: #ffffff; background-color: #1f4f7a; padding: 6px 12px; font-weight: bold; }
@@ -65,7 +68,7 @@ window { background: #15171c; color: #e6e9ef; }
 .badge-attesa { background: #4d3d14; color: #ffd66b; }
 .badge-morta { background: #4d1f1f; color: #ffa3a3; }
 .piede { color: #7d8594; font-size: 11px; padding: 4px 10px; background: #15171c; }
-.allerta-icona { background-color: rgba(15,17,22,0.85); border: 1px solid #2c313b; border-radius: 12px; padding: 4px 12px; font-weight: bold; }
+.allerta-icona { background-color: rgba(15,17,22,0.9); border: 2px solid #2c313b; border-radius: 18px; padding: 12px 26px; font-weight: bold; font-size: 15pt; }
 .card { background: #1b1e25; border: 1px solid #2c313b; border-radius: 10px; padding: 14px; }
 .card-titolo { font-weight: bold; font-size: 16px; color: #ffffff; }
 .piano { color: #c4cad4; font-size: 12px; }
@@ -79,18 +82,18 @@ FONT_ZOOM = 1.25  # il terminale ingrandito usa il 125% del testo
 
 # livello di gravità: 1 lieve (5-10 min), 2 media (10-20), 3 grave (20+), 4 sessione morta
 ALLERTA = {
-    1: ("#ffd66b", 2.4, 0.35),
-    2: ("#ff9f40", 1.6, 0.25),
-    3: ("#ff4d4d", 1.1, 0.15),
-    4: ("#ff4d4d", 0.9, 0.15),
+    1: ("#ffd66b", 2.4, 0.75),
+    2: ("#ff9f40", 1.6, 0.7),
+    3: ("#ff4d4d", 1.1, 0.6),
+    4: ("#ff4d4d", 0.9, 0.6),
 }
 
 
 def livello_allerta(stato, minuti):
     if stato == "morta":
         return 4
-    if stato != "attesa":
-        return 0
+    if stato != "attesa" or minuti < 5:
+        return 0  # l'icona compare solo dopo 5 minuti di fermo
     if minuti >= 20:
         return 3
     if minuti >= 10:
@@ -135,6 +138,11 @@ class Riquadro:
         chiudi.set_relief(Gtk.ReliefStyle.NONE)
         chiudi.set_tooltip_text("Chiudi questa sessione (chiede conferma)")
         chiudi.connect("clicked", lambda w: self.app.chiudi(self.nome))
+        presa = Gtk.Label(label="⠿")
+        presa.get_style_context().add_class("nome")
+        presa.set_tooltip_text("Trascina da questa barra per spostare il terminale")
+        self.testa.set_tooltip_text("Trascina da questa barra per spostare il terminale")
+        riga.pack_start(presa, False, False, 0)
         riga.pack_start(self.badge, False, False, 0)
         riga.pack_start(self.nome_lbl, False, False, 0)
         riga.pack_start(self.msg, True, True, 0)
@@ -157,13 +165,12 @@ class Riquadro:
         )
         self.area = Gtk.Overlay()
         self.area.add(self.term)
-        self.allerta.set_halign(Gtk.Align.END)
-        self.allerta.set_valign(Gtk.Align.START)
-        self.allerta.set_margin_top(14)
-        self.allerta.set_margin_end(14)
+        self.allerta.set_halign(Gtk.Align.CENTER)
+        self.allerta.set_valign(Gtk.Align.CENTER)
         self.area.add_overlay(self.allerta)
         self.area.set_overlay_pass_through(self.allerta, True)  # il clic passa al terminale
         self.term.connect("button-press-event", lambda w, e: (w.grab_focus(), False)[1])
+        self.term.connect("scroll-event", lambda w, e: self.app._rotella(e))
         self.box.pack_start(self.area, True, True, 0)
         self.piede = Gtk.Label(xalign=0)
         self.piede.get_style_context().add_class("piede")
@@ -172,11 +179,8 @@ class Riquadro:
         self._trascinabile()
 
     def _trascinabile(self):
-        self.testa.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK
-                              | Gdk.EventMask.POINTER_MOTION_MASK)
+        self.testa.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
         self.testa.connect("button-press-event", self._premuto)
-        self.testa.connect("motion-notify-event", lambda w, e: self.app._gesto_muovi(self, e))
-        self.testa.connect("button-release-event", lambda w, e: self.app._gesto_rilascia(self, e))
 
     def _premuto(self, w, e):
         if e.type == Gdk.EventType._2BUTTON_PRESS:
@@ -212,11 +216,11 @@ class Riquadro:
         if self.livello:
             col = ALLERTA[self.livello][0]
             if self.livello < 4:
-                testo = (f'<span foreground="{col}" font="24">⚠</span> '
-                         f'<span foreground="{col}">attesa {attesa} min</span>')
+                testo = (f'<span foreground="{col}" font="48">⚠</span>  '
+                         f'<span foreground="{col}" font="20" weight="bold">attesa {attesa} min</span>')
             else:
-                testo = (f'<span foreground="{col}" font="24">✖</span> '
-                         f'<span foreground="{col}">sessione morta</span>')
+                testo = (f'<span foreground="{col}" font="48">✖</span>  '
+                         f'<span foreground="{col}" font="20" weight="bold">sessione morta</span>')
             self.allerta.set_markup(testo)
             self.allerta.show()
         else:
@@ -255,9 +259,20 @@ class App:
         self.comandi = Gtk.Box(spacing=6)
         self.contenuto = Gtk.ScrolledWindow()
         self.griglia_evb = Gtk.EventBox()
+        self.griglia_evb.add_events(Gdk.EventMask.POINTER_MOTION_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK)
+        self.griglia_evb.connect("motion-notify-event", lambda w, e: self._gesto_muovi(e))
+        self.griglia_evb.connect("button-release-event", lambda w, e: self._gesto_rilascia(e))
         self.ordine = []      # sessioni nella griglia attuale, nell'ordine in cui appaiono
         self.griglia = None   # il Gtk.Grid del muro, per riposizionare i riquadri in anteprima
         self.gesto = None     # gesto del puntatore su un riquadro: {'r', 'x0', 'y0', 'attivo'}
+        self.segnaposto = Gtk.Box()
+        self.segnaposto.get_style_context().add_class("segnaposto")
+        self.testo_segnaposto = Gtk.Label(justify=Gtk.Justification.CENTER)
+        self.testo_segnaposto.get_style_context().add_class("segnaposto-testo")
+        self.testo_segnaposto.set_halign(Gtk.Align.CENTER)
+        self.testo_segnaposto.set_valign(Gtk.Align.CENTER)
+        self.segnaposto.pack_start(self.testo_segnaposto, True, True, 0)
+        self.segnaposto.set_no_show_all(True)
         self.linguette = {}   # nome scheda -> linguetta (per capire dove si rilascia)
         self.colonne = 1
         self.geo = {}         # posizione dei riquadri all'inizio del trascinamento (non cambia durante il gesto)
@@ -304,6 +319,23 @@ class App:
         GLib.idle_add(lambda: (self.aggiorna(), False)[1])
 
     # ---- azioni ----
+    def _rotella(self, e):
+        """Nella griglia la rotella scorre la griglia; ingrandito, scorre lo storico del terminale."""
+        if self.zoom is not None:
+            return False
+        if e.direction == Gdk.ScrollDirection.UP:
+            dy = -1.0
+        elif e.direction == Gdk.ScrollDirection.DOWN:
+            dy = 1.0
+        elif e.direction == Gdk.ScrollDirection.SMOOTH:
+            dy = e.delta_y
+        else:
+            return True
+        va = self.contenuto.get_vadjustment()
+        massimo = max(va.get_lower(), va.get_upper() - va.get_page_size())
+        va.set_value(min(max(va.get_value() + dy * 60, va.get_lower()), massimo))
+        return True
+
     def ingrandisci(self, nome):
         """Doppio clic su una barra: il terminale a tutto schermo nella finestra; un altro doppio clic torna al muro."""
         self.zoom = None if self.zoom == nome else nome
@@ -379,7 +411,7 @@ class App:
         except Exception as e:  # tmux o database temporaneamente non disponibili
             print("aggiornamento fallito:", e, file=sys.stderr)
             return
-        nomi = [s["nome"] for s in sess]
+        nomi = self._ordina_tutte([s["nome"] for s in sess])
         for s in sess:
             if s["nome"] not in self.riquadri:
                 self.riquadri[s["nome"]] = Riquadro(self, s["nome"])
@@ -403,6 +435,41 @@ class App:
             else:
                 self._muro(gruppi)
         self.finestra.set_title(f"Organizer · {len(nomi)} sessioni")
+
+    def _ordina_tutte(self, nomi):
+        """Applica l'ordine salvato in Tutte; i terminali nuovi finiscono in fondo, nel loro ordine."""
+        if not hasattr(self, "ordine_tutte"):
+            self.ordine_tutte = self._leggi_ordine_tutte()
+        posto = {n: i for i, n in enumerate(self.ordine_tutte)}
+        fine = len(self.ordine_tutte)
+        return sorted(nomi, key=lambda n: posto.get(n, fine + nomi.index(n)))
+
+    def _percorso_ordine(self):
+        return os.path.join(os.path.dirname(org.__file__), "ordine.json")
+
+    def _leggi_ordine_tutte(self):
+        try:
+            with open(self._percorso_ordine(), encoding="utf-8") as f:
+                dati = json.load(f)
+            return [x for x in dati if isinstance(x, str)]
+        except (OSError, ValueError):
+            return []
+
+    def _riordina_tutte(self, nome, prima_di, dopo):
+        """Sposta un terminale nell'ordine di Tutte e lo ricorda (ordine.json)."""
+        lista = [n for n in self.ordine if n != nome]
+        if prima_di and prima_di in lista and prima_di != nome:
+            lista.insert(lista.index(prima_di) + (1 if dopo else 0), nome)
+        else:
+            lista.append(nome)
+        self.ordine_tutte = lista
+        try:
+            with open(self._percorso_ordine(), "w", encoding="utf-8") as f:
+                json.dump(lista, f, ensure_ascii=False, indent=2)
+        except OSError as e:
+            print("salvataggio ordine fallito:", e, file=sys.stderr)
+        self.firma = None
+        self.aggiorna()
 
     def _stacca(self):
         for r in self.riquadri.values():
@@ -484,10 +551,23 @@ class App:
             if origine is None:
                 continue
             self.geo[n] = (origine[0], origine[1], r.box.get_allocated_width(), r.box.get_allocated_height())
-        if self.attiva != TUTTE:
-            for n in self.ordine:
-                if n != nome and n in self.riquadri:
-                    self.riquadri[n].box.get_style_context().add_class("spento")
+        for n in self.ordine:
+            if n != nome and n in self.riquadri:
+                self.riquadri[n].box.get_style_context().add_class("spento")
+        self._mostra_segnaposto(nome)
+
+    def _mostra_segnaposto(self, nome):
+        if self.griglia is None:
+            return
+        if self.segnaposto.get_parent() is not self.griglia:
+            if self.segnaposto.get_parent() is not None:
+                self.segnaposto.get_parent().remove(self.segnaposto)
+            self.griglia.attach(self.segnaposto, 0, 0, 1, 1)
+        self.testo_segnaposto.set_text(f"«{nome}»\nrilascia qui")
+        self.segnaposto.show_all()
+        r = self.riquadri.get(nome)
+        if r:
+            r.box.hide()
 
     def _posto(self, x, y):
         """(sessione, dopo?) del riquadro sotto il puntatore, o del più vicino se il puntatore è nella fessura."""
@@ -506,33 +586,40 @@ class App:
         if self.griglia is None:
             return
         for i, n in enumerate(lista):
-            r = self.riquadri.get(n)
-            if not r:
-                continue
-            self.griglia.child_set_property(r.box, "left-attach", i % self.colonne)
-            self.griglia.child_set_property(r.box, "top-attach", i // self.colonne)
+            if n == SEGNAPOSTO:
+                figlio = self.segnaposto
+            else:
+                r = self.riquadri.get(n)
+                if not r:
+                    continue
+                figlio = r.box
+            self.griglia.child_set_property(figlio, "left-attach", i % self.colonne)
+            self.griglia.child_set_property(figlio, "top-attach", i // self.colonne)
 
     def _anteprima(self, nome, dopo):
-        """Il trascinato entra nel posto scelto; gli altri scorrono per fargli spazio."""
-        if nome is None or nome == self.trascinato:
-            self._posiziona(self.ordine)
-            return
+        """Il segnaposto grigio mostra dove finisce la scheda; gli altri riquadri scorrono per fargli spazio."""
         base = [s for s in self.ordine if s != self.trascinato]
-        if nome not in base:
-            self._posiziona(self.ordine)
-            return
-        i = base.index(nome) + (1 if dopo else 0)
-        self._posiziona(base[:i] + [self.trascinato] + base[i:])
+        if nome is None or nome == self.trascinato or nome not in base:
+            i = self.ordine.index(self.trascinato) if self.trascinato in self.ordine else len(base)
+        else:
+            i = base.index(nome) + (1 if dopo else 0)
+        self._posiziona(base[:i] + [SEGNAPOSTO] + base[i:])
 
     def _gesto_inizia(self, r, e):
         """Premuto su un titolo: non parte ancora nessun trascinamento, ma il puntatore è nostro."""
         self.gesto = {"r": r, "x0": e.x, "y0": e.y, "attivo": False}
         r.testa.grab_add()
 
-    def _gesto_muovi(self, r, e):
+    def _coordinate(self, widget, e):
+        """Coordinate del puntatore relative a un widget, calcolate dallo schermo (non dal riquadro sotto il mouse)."""
+        ox, oy = widget.get_window().get_origin()[1:]
+        return e.x_root - ox, e.y_root - oy
+
+    def _gesto_muovi(self, e):
         g = self.gesto
-        if not g or g["r"] is not r:
+        if not g:
             return False
+        r = g["r"]
         if not g["attivo"]:
             if math.hypot(e.x - g["x0"], e.y - g["y0"]) < 8:
                 return True  # sotto soglia: è ancora un clic
@@ -541,13 +628,7 @@ class App:
             self._inizio_riquadro(r.nome)
             self._trascinamento(True, f"Stai spostando «{r.nome}». Rilascialo nel posto grigio della griglia "
                                       f"oppure su una linguetta di scheda.")
-        if self.attiva == TUTTE:
-            self._indica("In «Tutte» non si riordina: apri una scheda (Gestionale, Prova…) e trascina lì.")
-            return True
-        pos = r.testa.translate_coordinates(self.griglia_evb, e.x, e.y)
-        if pos is None:
-            return True
-        gx, gy = pos
+        gx, gy = self._coordinate(self.griglia_evb, e)
         dentro = 0 <= gx < self.griglia_evb.get_allocated_width() and 0 <= gy < self.griglia_evb.get_allocated_height()
         if not dentro:
             self.bersaglio = None
@@ -571,26 +652,29 @@ class App:
             lato = "dopo" if dopo else "prima"
             self._indica(f"Rilascia: «{self.trascinato}» va {lato} di «{nome}», nella scheda «{self.attiva}»")
 
-    def _gesto_rilascia(self, r, e):
+    def _gesto_rilascia(self, e):
         g = self.gesto
         self.gesto = None
+        if not g:
+            return False
+        r = g["r"]
         r.testa.grab_remove()
-        if not g or not g["attivo"]:
+        if not g["attivo"]:
             return False  # era un clic: nessuno spostamento
-        lingua = self._linguetta_sotto(r.testa, e.x, e.y)
+        lingua = self._linguetta_sotto(e)
         if lingua and lingua != TUTTE and lingua != self.attiva:
             self.sposta("sessione:" + r.nome, lingua)
-        elif self.attiva != TUTTE and self.bersaglio and self.bersaglio[0] is not None:
+        elif self.bersaglio and self.bersaglio[0] is not None:
             prima, dopo = self.bersaglio
-            self.sposta("sessione:" + r.nome, self.attiva, prima_di=prima, dopo=dopo)
+            if self.attiva == TUTTE:
+                self._riordina_tutte(r.nome, prima, dopo)
+            else:
+                self.sposta("sessione:" + r.nome, self.attiva, prima_di=prima, dopo=dopo)
         self._trascinamento(False)
         return True
 
-    def _linguetta_sotto(self, widget, x, y):
-        pos = widget.translate_coordinates(self.barra, x, y)
-        if pos is None:
-            return None
-        bx, by = pos
+    def _linguetta_sotto(self, e):
+        bx, by = self._coordinate(self.barra, e)
         for nome, evb in self.linguette.items():
             origine = evb.translate_coordinates(self.barra, 0, 0)
             if origine is None:
@@ -734,6 +818,9 @@ class App:
             for r in self.riquadri.values():
                 r.box.get_style_context().remove_class("spento")
                 r.box.get_style_context().remove_class("trascinato")
+                r.box.show()
+            if self.segnaposto.get_parent() is self.griglia:
+                self.segnaposto.hide()
         if attivo:
             self.stato.set_text(testo)
             self.stato.show()
