@@ -1,0 +1,346 @@
+#!/usr/bin/env python3
+"""Organizer: muro nativo per Linux con Qt Quick (PySide6).
+
+La grafica è in Muro.qml (animazioni, trascinamento, selezione).
+Questo file porta i dati da organizer.py (tmux, database, schede, ordine),
+gestisce l'attesa riconosciuta, il «riassumi e reset» e le traduzioni in i18n/.
+"""
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+from PySide6.QtCore import Property, QObject, QTimer, QUrl, Signal, Slot
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtQml import QQmlApplicationEngine
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+import organizer as org  # noqa: E402
+
+I18N = HERE / "i18n"
+CONFIG_LINGUA = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "organizer" / "lingua"
+ORDINE_FILE = org.BASE / "ordine.json"
+TAB_TUTTE = "Tutte"
+
+# attesa riconosciuta: se entro questo tempo non parte un comando, la sessione torna in attesa
+SECONDI_PRIMA_DI_TORNARE_IN_ATTESA = 60
+MINUTI_DI_RIPARTENZA = 2
+# «riassumi e reset»: se Claude non finisce il riassunto entro questo tempo, si annulla
+SECONDI_TIMEOUT_RESET = 900
+# shell semplici: lì non si digita nulla, non sono sessioni Claude
+SHELL = {"bash", "zsh", "sh", "fish", "dash", "ksh", ""}
+
+
+def carica_lingue():
+    lingue = {}
+    for f in sorted(I18N.glob("*.json")):
+        lingue[f.stem] = json.loads(f.read_text(encoding="utf-8"))
+    return lingue
+
+
+def lingua_iniziale(lingue):
+    try:
+        scelta = CONFIG_LINGUA.read_text(encoding="utf-8").strip()
+        if scelta in lingue:
+            return scelta
+    except OSError:
+        pass
+    prefisso = (os.environ.get("LANG", "en") or "en")[:2].lower()
+    return prefisso if prefisso in lingue else "en"
+
+
+def leggi_ordine():
+    try:
+        with open(ORDINE_FILE, encoding="utf-8") as f:
+            return [x for x in json.load(f) if isinstance(x, str)]
+    except (OSError, ValueError):
+        return []
+
+
+def salva_ordine(lista):
+    with open(ORDINE_FILE, "w", encoding="utf-8") as f:
+        json.dump(lista, f, ensure_ascii=False, indent=2)
+
+
+def inserisci(completa, nome, visibili, indice):
+    """Mette nome nella posizione indice della lista visibile, prima del riquadro che occupa quel posto."""
+    lista = [n for n in completa if n != nome]
+    if indice < len(visibili):
+        lista.insert(lista.index(visibili[indice]), nome)
+    elif visibili:
+        lista.insert(lista.index(visibili[-1]) + 1, nome)
+    else:
+        lista.append(nome)
+    return lista
+
+
+class Muro(QObject):
+    datiCambiati = Signal()
+    nomiCambiati = Signal()
+    membriCambiati = Signal()
+    schedeCambiate = Signal()
+    schedaCambiata = Signal()
+    stringheCambiate = Signal()
+    pendentiCambiati = Signal()
+    avvisoCambiato = Signal()
+    linguaCambiata = Signal()
+
+    def __init__(self):
+        super().__init__()
+        self._dati = {}
+        self._nomi = []      # riquadri della scheda corrente, nell'ordine di visualizzazione
+        self._membri = []    # stessi nomi in ordine alfabetico (per il Repeater)
+        self._schede = [TAB_TUTTE]
+        self._scheda = TAB_TUTTE
+        self._ordine_tutte = leggi_ordine()
+        self._con = None
+        self._lingue = carica_lingue()
+        self._lingua = lingua_iniziale(self._lingue)
+        self._riconosciuti = {}   # nome -> {ts_ev, quando, ritorno}
+        self._pendenti = {}       # nome -> {fase, ts_ev, inizio}
+        self._avviso = ""
+        self._timer = QTimer(self)
+        self._timer.timeout.connect(self.tick)
+
+    # ---- testi ----
+    def _t(self, chiave, **kw):
+        riga = (self._lingue.get(self._lingua, {}).get(chiave)
+                or self._lingue["en"].get(chiave) or chiave)
+        return riga.format(**kw) if kw else riga
+
+    # ---- proprietà lette da QML ----
+    @Property("QVariant", notify=datiCambiati)
+    def dati(self):
+        return self._dati
+
+    @Property("QVariant", notify=nomiCambiati)
+    def nomi(self):
+        return self._nomi
+
+    @Property("QVariant", notify=membriCambiati)
+    def membri(self):
+        return self._membri
+
+    @Property("QVariant", notify=schedeCambiate)
+    def schede(self):
+        return self._schede
+
+    @Property(str, notify=schedaCambiata)
+    def scheda(self):
+        return self._scheda
+
+    @Property("QVariant", notify=stringheCambiate)
+    def stringhe(self):
+        return {k: self._t(k) for k in self._lingue["en"]}
+
+    @Property("QVariant", notify=linguaCambiata)
+    def lingue(self):
+        return [{"code": c, "nome": d.get("_nome", c)} for c, d in self._lingue.items()]
+
+    @Property(str, notify=linguaCambiata)
+    def lingua(self):
+        return self._lingua
+
+    @Property("QVariant", notify=pendentiCambiati)
+    def pendenti(self):
+        return {n: p["fase"] for n, p in self._pendenti.items()}
+
+    @Property(str, notify=avvisoCambiato)
+    def avviso(self):
+        return self._avviso
+
+    # ---- avvio e aggiornamento periodico ----
+    def avvia(self):
+        self.tick()
+        self._timer.start(2000)
+
+    def _avvisa(self, chiave, **kw):
+        self._avviso = self._t(chiave, **kw)
+        self.avvisoCambiato.emit()
+
+    @Slot()
+    def tick(self):
+        try:
+            if self._con is None:
+                self._con = org.connetti()
+            sessioni = org.stato_completo(self._con)["sessioni"]
+        except Exception as e:  # tmux o database momentaneamente non disponibili
+            print("aggiornamento fallito:", e, file=sys.stderr)
+            self._con = None
+            return
+        adesso = time.time()
+        self._ordine_tutte = leggi_ordine()   # l'ordine può cambiare anche fuori da qui
+        for s in sessioni:
+            self._correggi_attesa(s, adesso)
+        presenti = [s["nome"] for s in sessioni]
+        self._dati = {s["nome"]: s for s in sessioni}
+        self.datiCambiati.emit()
+        self._controlla_pendenti(adesso)
+
+        schede = org.leggi_schede()
+        nomi_schede = [TAB_TUTTE] + [k for k in schede if k != TAB_TUTTE]
+        if nomi_schede != self._schede:
+            self._schede = nomi_schede
+            self.schedeCambiate.emit()
+        if self._scheda not in self._schede:
+            self._scheda = TAB_TUTTE
+            self.schedaCambiata.emit()
+
+        if self._scheda == TAB_TUTTE:
+            pos = {n: i for i, n in enumerate(self._ordine_tutte)}
+            fine = len(pos)
+            visibili = sorted(presenti, key=lambda n: (pos.get(n, fine), presenti.index(n)))
+        else:
+            visibili = [n for n in schede.get(self._scheda, []) if n in self._dati]
+        if visibili != self._nomi:
+            self._nomi = visibili
+            self.nomiCambiati.emit()
+
+        membri = sorted(presenti)
+        if membri != self._membri:
+            self._membri = membri
+            self.membriCambiati.emit()
+        self.pendentiCambiati.emit()
+
+    def _correggi_attesa(self, s, adesso):
+        """Riconoscimento dell'attesa: sparisce al clic; se non parte un comando, dopo 60 s torna in attesa a 2 minuti."""
+        r = self._riconosciuti.get(s["nome"])
+        if r is None:
+            return
+        if s["ultimo_evento"] != r["ts_ev"] or s["stato"] != "attesa":
+            # è partito un comando o è cambiato lo stato: vale quello reale
+            del self._riconosciuti[s["nome"]]
+            return
+        if r["ritorno"] is None:
+            if adesso - r["quando"] < SECONDI_PRIMA_DI_TORNARE_IN_ATTESA:
+                s["stato"] = "lavoro"
+                s["attesa_min"] = 0
+                return
+            r["ritorno"] = adesso
+        s["attesa_min"] = MINUTI_DI_RIPARTENZA + int((adesso - r["ritorno"]) / 60)
+
+    # ---- riassumi e reset ----
+    def _e_shell(self, nome):
+        r = org.tmux("display-message", "-p", "-t", nome, "#{pane_current_command}")
+        return r.returncode != 0 or r.stdout.strip().lower() in SHELL
+
+    def _invia(self, nome, testo):
+        if self._e_shell(nome):
+            return False
+        org.tmux("send-keys", "-t", nome, "-l", testo)
+        time.sleep(0.15)   # Claude Code deve finire di leggere il testo prima dell'invio
+        org.tmux("send-keys", "-t", nome, "Enter")
+        return True
+
+    def _controlla_pendenti(self, adesso):
+        for nome in list(self._pendenti):
+            p = self._pendenti[nome]
+            s = self._dati.get(nome)
+            if s is None:
+                del self._pendenti[nome]
+                continue
+            if adesso - p["inizio"] > SECONDI_TIMEOUT_RESET:
+                del self._pendenti[nome]
+                self._avvisa("msg_timeout", n=nome)
+                continue
+            # il riassunto è finito quando la sessione torna «finita» dopo il nostro invio
+            if p["fase"] == "riassunto" and s["stato"] == "finita" and s["ultimo_evento"] != p["ts_ev"]:
+                del self._pendenti[nome]
+                if self._invia(nome, "/clear"):
+                    self._avvisa("msg_reset_sent", n=nome)
+
+    @Slot(str)
+    def riassumiEReset(self, nomi_csv):
+        """Chiede a ogni sessione selezionata un riassunto, poi manda /clear quando ha finito."""
+        scelti = [n for n in nomi_csv.split(",") if n and n in self._dati]
+        if not scelti:
+            self._avvisa("msg_none_selected")
+            return
+        inviati, saltati, in_attesa = [], [], []
+        for nome in scelti:
+            # una sessione in attesa aspetta una risposta: il testo verrebbe preso come risposta
+            if self._dati[nome]["stato"] == "attesa":
+                in_attesa.append(nome)
+                continue
+            if self._invia(nome, self._t("prompt_riassunto")):
+                self._pendenti[nome] = {"fase": "riassunto", "ts_ev": self._dati[nome]["ultimo_evento"],
+                                        "inizio": time.time()}
+                inviati.append(nome)
+            else:
+                saltati.append(nome)
+        if inviati:
+            self._avvisa("msg_summary_sent", n=len(inviati))
+        for gruppo, chiave in ((in_attesa, "msg_in_attesa"), (saltati, "msg_skipped")):
+            for nome in gruppo:
+                self._avviso = self._avviso + "  " + self._t(chiave, n=nome)
+        if in_attesa or saltati:
+            self.avvisoCambiato.emit()
+        self.tick()
+
+    # ---- attesa riconosciuta ----
+    @Slot(str)
+    def riconosci(self, nome):
+        s = self._dati.get(nome)
+        if not s or s["stato"] != "attesa":
+            return
+        self._riconosciuti[nome] = {"ts_ev": s["ultimo_evento"], "quando": time.time(), "ritorno": None}
+        self._avvisa("msg_ack", n=nome)
+        self.tick()
+
+    # ---- lingua e schede ----
+    @Slot(str)
+    def cambiaLingua(self, codice):
+        if codice not in self._lingue:
+            return
+        self._lingua = codice
+        try:
+            CONFIG_LINGUA.parent.mkdir(parents=True, exist_ok=True)
+            CONFIG_LINGUA.write_text(codice, encoding="utf-8")
+        except OSError as e:
+            print("lingua non salvata:", e, file=sys.stderr)
+        self.linguaCambiata.emit()
+        self.stringheCambiate.emit()
+        self.tick()
+
+    @Slot(str)
+    def scegli(self, scheda):
+        if scheda in self._schede and scheda != self._scheda:
+            self._scheda = scheda
+            self.schedaCambiata.emit()
+            self.tick()
+
+    @Slot(str, int)
+    def sposta(self, nome, indice):
+        """Sposta nome nella posizione indice della scheda corrente (indice nella lista senza nome)."""
+        if self._scheda == TAB_TUTTE:
+            completa = list(self._nomi)
+            visibili = [n for n in completa if n != nome]
+            self._ordine_tutte = inserisci(completa, nome, visibili, indice)
+            salva_ordine(self._ordine_tutte)
+        else:
+            schede = org.leggi_schede()
+            tab = self._scheda
+            completa = list(schede.get(tab, []))
+            visibili = [n for n in completa if n in self._dati and n != nome]
+            schede[tab] = inserisci(completa, nome, visibili, indice)
+            org.salva_schede(schede)
+        self.tick()
+
+
+def main():
+    app = QGuiApplication(sys.argv)
+    muro = Muro()
+    motore = QQmlApplicationEngine()
+    motore.rootContext().setContextProperty("muro", muro)
+    motore.load(QUrl.fromLocalFile(str(HERE / "Muro.qml")))
+    if not motore.rootObjects():
+        print("Muro.qml non caricato", file=sys.stderr)
+        return 1
+    muro.avvia()
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
