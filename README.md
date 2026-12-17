@@ -2,6 +2,8 @@
 
 Dashboard GTK per gestire più sessioni di Claude Code in tmux, tutte in una finestra.
 
+È pensata per chi usa Claude Code ogni giorno: aiuta a tenere in ordine le sessioni, a vedere i consumi di token per sessione e per progetto, e a capire quando un contesto è diventato troppo grande (e quindi costoso) o quando una sessione aspetta una risposta.
+
 ## Funzionalità
 
 - **Muro di terminali**: ogni sessione tmux è un riquadro con il suo terminale vero (VTE), non un'anteprima di testo.
@@ -11,7 +13,8 @@ Dashboard GTK per gestire più sessioni di Claude Code in tmux, tutte in una fin
 - **Riordino per trascinamento**: trascina un terminale in un punto della griglia; gli altri si spostano in tempo reale e il posto di rilascio è evidenziato. Le schede si riordinano trascinando le linguette.
 - **Apri sessione qui**: crea una nuova sessione e la apre dentro l'app, ingrandita.
 - **Ingrandimento**: doppio clic su un riquadro per aprirlo a tutto schermo; «← Muro» per tornare.
-- **Progetti**: vista per progetto con le sessioni e i consumi registrati.
+- **Progetti**: vista per progetto con le sessioni e i consumi registrati (token di input, output e cache, numero di turni).
+- **Consigli sui consumi**: segnala quando il contesto di una sessione supera la soglia e ti conviene ripartire, e quando si usa un modello potente con poca produzione.
 
 ## Requisiti
 
