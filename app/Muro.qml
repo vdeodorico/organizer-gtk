@@ -36,6 +36,13 @@ Window {
 
         function xSlot(k) { return (k % colonne) * (tileW + spazio) }
         function ySlot(k) { return Math.floor(k / colonne) * (tileH + spazio) }
+        // posto sotto il puntatore: la cella della griglia che contiene (x, y), al massimo n
+        function postoSotto(x, y, n) {
+            var c = Math.max(0, Math.min(colonne - 1, Math.floor((x + spazio / 2) / (tileW + spazio))))
+            var r = Math.max(0, Math.min(righe - 1, Math.floor((y + spazio / 2) / (tileH + spazio))))
+            return Math.min(r * colonne + c, n)
+        }
+        function annullaTrascinamento() { trascinato = ""; posto = -1 }
 
         // ordine visivo: i nomi senza il trascinato, con il segnaposto nel punto di destinazione
         readonly property var visuale: {
@@ -215,9 +222,12 @@ Window {
             anchors.leftMargin: 14
             anchors.bottom: parent.bottom
             anchors.bottomMargin: 8
-            color: "#8a93a3"
             font.pixelSize: 12
-            text: radice.tn("count", muro.nomi.length) + "  ·  " + radice.t("hint")
+            text: radice.trascinato !== ""
+                  ? "⠿ " + radice.trascinato + "  →  " + (radice.posto + 1) + " / " + muro.nomi.length + "  ·  " + radice.t("drop_here")
+                  : radice.tn("count", muro.nomi.length) + "  ·  " + radice.t("hint")
+            color: radice.trascinato !== "" ? "#8cc4ff" : "#8a93a3"
+            font.bold: radice.trascinato !== ""
         }
         Text {
             anchors.right: parent.right
@@ -237,7 +247,7 @@ Window {
             width: radice.width - 24
             height: radice.height - 52 - 30
 
-            // segnaposto: mostra dove finirà la sessione trascinata
+            // segnaposto: il posto di destinazione, acceso, con il numero della posizione
             Rectangle {
                 id: segnaposto
                 visible: radice.trascinato !== ""
@@ -246,28 +256,39 @@ Window {
                 x: radice.xSlot(Math.max(0, radice.posto))
                 y: radice.ySlot(Math.max(0, radice.posto))
                 radius: 10
-                color: "#2a2f37"
-                border.color: "#8a93a3"
+                color: "#12304f"
+                border.color: "#5aa9ff"
+                border.width: 3
+                // alone esterno: si vede anche quando il riquadro trascinato copre il centro
+                Rectangle {
+                    anchors.fill: parent
+                    anchors.margins: -5
+                    radius: 14
+                    color: "transparent"
+                    border.color: "#5aa9ff"
+                    border.width: 2
+                    opacity: 0.45
+                }
+            }
+            // etichetta della destinazione: sta sopra a tutto, così il riquadro trascinato non la copre
+            Rectangle {
+                visible: segnaposto.visible
+                z: 40
+                width: testoPosto.implicitWidth + 28
+                height: 34
+                radius: 17
+                color: "#5aa9ff"
+                border.color: "#0a0b0d"
                 border.width: 2
-                opacity: 0.9
-                Behavior on x { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
-                Behavior on y { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
-                Column {
+                x: segnaposto.x + (segnaposto.width - width) / 2
+                y: segnaposto.y + segnaposto.height - height - 10
+                Text {
+                    id: testoPosto
                     anchors.centerIn: parent
-                    spacing: 6
-                    Text {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        text: "«" + radice.trascinato + "»"
-                        color: "#e6e8ec"
-                        font.pixelSize: 18
-                        font.bold: true
-                    }
-                    Text {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        text: radice.t("drop_here")
-                        color: "#c9d1dc"
-                        font.pixelSize: 13
-                    }
+                    text: "«" + radice.trascinato + "»  →  " + (radice.posto + 1) + " / " + muro.nomi.length + "  ·  " + radice.t("drop_here")
+                    color: "#06121f"
+                    font.pixelSize: 15
+                    font.bold: true
                 }
             }
 
@@ -277,7 +298,9 @@ Window {
                 anchors.fill: parent
                 z: 50
                 acceptedButtons: Qt.LeftButton
-                cursorShape: radice.trascinato !== "" ? Qt.ClosedHandCursor : Qt.ArrowCursor
+                hoverEnabled: true
+                cursorShape: radice.trascinato !== "" ? Qt.ClosedHandCursor : (suTesta ? Qt.OpenHandCursor : Qt.ArrowCursor)
+                property bool suTesta: false        // il puntatore è su un'intestazione: da lì si trascina
                 property string nomePremuto: ""     // riquadro da trascinare (solo dall'intestazione)
                 property string nomeCliccato: ""    // riquadro toccato (per selezionarlo)
                 property bool suAvviso: false
@@ -310,6 +333,12 @@ Window {
                 }
 
                 onPositionChanged: (mouse) => {
+                    if (!pressed) {
+                        var h = riquadroSotto(mouse.x, mouse.y)
+                        var t = h >= 0 && mouse.y - radice.ySlot(h) <= 30 && !radice.inAllerta(h, mouse.x, mouse.y)
+                        if (t !== suTesta) suTesta = t
+                        return
+                    }
                     if (nomePremuto === "") return
                     if (radice.trascinato === "") {
                         if (Math.hypot(mouse.x - premX, mouse.y - premY) < 6) return
@@ -317,19 +346,16 @@ Window {
                     }
                     radice.trasciX = mouse.x - radice.offX
                     radice.trasciY = mouse.y - radice.offY
-                    var cx = radice.trasciX + radice.tileW / 2
-                    var cy = radice.trasciY + radice.tileH / 2
-                    var migliore = 0
-                    var distanza = 1e12
-                    var b = muro.nomi.filter(function (n) { return n !== radice.trascinato })
-                    for (var j = 0; j <= b.length; j++) {
-                        var dx = radice.xSlot(j) + radice.tileW / 2 - cx
-                        var dy = radice.ySlot(j) + radice.tileH / 2 - cy
-                        var d = dx * dx + dy * dy
-                        if (d < distanza) { distanza = d; migliore = j }
-                    }
-                    radice.posto = migliore
+                    // il posto è quello sotto il puntatore, non sotto il centro del riquadro
+                    var p = radice.postoSotto(mouse.x, mouse.y, radice.nTotale - 1)
+                    if (p !== radice.posto) radice.posto = p
                 }
+
+                onCanceled: {
+                    radice.annullaTrascinamento()
+                    nomePremuto = ""; nomeCliccato = ""
+                }
+                onExited: suTesta = false
 
                 onReleased: (mouse) => {
                     if (radice.trascinato !== "") {
@@ -342,8 +368,7 @@ Window {
                             radice.alterna(nomeCliccato)
                         }
                     }
-                    radice.trascinato = ""
-                    radice.posto = -1
+                    radice.annullaTrascinamento()
                     nomePremuto = ""
                     nomeCliccato = ""
                 }
@@ -369,8 +394,18 @@ Window {
                     height: radice.tileH
                     x: inTrascinamento ? radice.trasciX : radice.xSlot(Math.max(0, idx))
                     y: inTrascinamento ? radice.trasciY : radice.ySlot(Math.max(0, idx))
-                    z: inTrascinamento ? 20 : 1
+                    // sollevato: 1 mentre si trascina, torna a 0 dopo il rilascio (resta sopra finché atterra)
+                    property real sollevato: inTrascinamento ? 1 : 0
+                    Behavior on sollevato { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                    z: sollevato > 0 ? 20 : 1
                     visible: idx >= 0 || inTrascinamento
+                    // si rimpicciolisce attorno al punto di presa: resta sotto il puntatore e lascia vedere la destinazione
+                    transform: Scale {
+                        origin.x: radice.offX
+                        origin.y: radice.offY
+                        xScale: 1 - 0.3 * tile.sollevato
+                        yScale: 1 - 0.3 * tile.sollevato
+                    }
 
                     Behavior on x {
                         enabled: !tile.inTrascinamento
@@ -381,14 +416,32 @@ Window {
                         NumberAnimation { duration: 220; easing.type: Easing.OutCubic }
                     }
 
+                    // ombra del riquadro sollevato: due rettangoli, solo per quello trascinato
+                    Rectangle {
+                        visible: tile.sollevato > 0
+                        x: -14; y: 6
+                        width: parent.width + 28; height: parent.height + 30
+                        radius: 24
+                        color: "#000000"
+                        opacity: 0.35 * tile.sollevato
+                    }
+                    Rectangle {
+                        visible: tile.sollevato > 0
+                        x: -6; y: 2
+                        width: parent.width + 12; height: parent.height + 14
+                        radius: 16
+                        color: "#000000"
+                        opacity: 0.5 * tile.sollevato
+                    }
+
                     Rectangle {
                         id: corpo
                         anchors.fill: parent
                         radius: 10
-                        color: "#0f1116"
-                        border.width: tile.inTrascinamento ? 2 : (tile.selezionato ? 3 : 1)
-                        border.color: tile.inTrascinamento ? "#5aa9ff" : (tile.selezionato ? "#f2c14e" : "#2c313b")
-                        opacity: tile.inTrascinamento ? 0.8 : (radice.trascinato !== "" ? 0.45 : 1.0)
+                        color: tile.inTrascinamento ? "#141a24" : "#0f1116"
+                        border.width: tile.inTrascinamento ? 4 : (tile.selezionato ? 3 : 1)
+                        border.color: tile.inTrascinamento ? "#8cc4ff" : (tile.selezionato ? "#f2c14e" : "#2c313b")
+                        opacity: tile.inTrascinamento ? 0.96 : (radice.trascinato !== "" ? 0.6 : 1.0)
                         Behavior on opacity { NumberAnimation { duration: 180 } }
                         clip: true
 
@@ -397,7 +450,7 @@ Window {
                             id: testa
                             width: parent.width
                             height: 30
-                            color: radice.coloreTesta(tile.d)
+                            color: tile.inTrascinamento ? "#2f6fb8" : radice.coloreTesta(tile.d)
                             Row {
                                 anchors.verticalCenter: parent.verticalCenter
                                 anchors.left: parent.left
