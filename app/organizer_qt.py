@@ -25,6 +25,16 @@ CONFIG_LINGUA = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
 ORDINE_FILE = org.BASE / "ordine.json"
 TAB_TUTTE = "Tutte"
 
+
+def livello_sessione(s):
+    """Livello di attenzione di una sessione: 0 nessuno, 1..3 attesa crescente, 4 morta (come nel QML)."""
+    if s.get("stato") == "morta":
+        return 4
+    if s.get("stato") == "attesa" and (s.get("attesa_min") or 0) >= 5:
+        m = s["attesa_min"]
+        return 3 if m >= 20 else (2 if m >= 10 else 1)
+    return 0
+
 # attesa riconosciuta: se entro questo tempo non parte un comando, la sessione torna in attesa
 SECONDI_PRIMA_DI_TORNARE_IN_ATTESA = 60
 MINUTI_DI_RIPARTENZA = 2
@@ -93,6 +103,7 @@ class Muro(QObject):
     nomiCambiati = Signal()
     membriCambiati = Signal()
     schedeCambiate = Signal()
+    allerteCambiate = Signal()
     schedaCambiata = Signal()
     stringheCambiate = Signal()
     pendentiCambiati = Signal()
@@ -103,6 +114,7 @@ class Muro(QObject):
         super().__init__()
         self._dati = {}
         self._nomi = []      # riquadri della scheda corrente, nell'ordine di visualizzazione
+        self._allerte = {}
         self._membri = []    # stessi nomi in ordine alfabetico (per il Repeater)
         self._schede = [TAB_TUTTE]
         self._scheda = TAB_TUTTE
@@ -155,6 +167,11 @@ class Muro(QObject):
     @Property("QVariant", notify=schedeCambiate)
     def schede(self):
         return self._schede
+
+    @Property("QVariant", notify=allerteCambiate)
+    def allerte(self):
+        """Per ogni scheda: n sessioni in attenzione e livello massimo."""
+        return self._allerte
 
     @Property(str, notify=schedaCambiata)
     def scheda(self):
@@ -226,6 +243,16 @@ class Muro(QObject):
         if visibili != self._nomi:
             self._nomi = visibili
             self.nomiCambiati.emit()
+
+        allerte = {}
+        for g in self._schede:
+            nomi = presenti if g == TAB_TUTTE else [n for n in schede.get(g, []) if n in self._dati]
+            livelli = [livello_sessione(self._dati[n]) for n in nomi if n in self._dati]
+            attive = [l for l in livelli if l > 0]
+            allerte[g] = {"n": len(attive), "liv": max(attive) if attive else 0}
+        if allerte != self._allerte:
+            self._allerte = allerte
+            self.allerteCambiate.emit()
 
         membri = sorted(presenti)
         if membri != self._membri:

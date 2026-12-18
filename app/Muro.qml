@@ -95,7 +95,7 @@ Window {
             var nome = visuale[k]
             if (!nome || nome === "__segnaposto__") return false
             if (livello(muro.dati[nome]) === 0) return false
-            var w = Math.min(300, tileW - 16), h = 124
+            var w = Math.min(230, tileW - 16), h = 84
             var ax = xSlot(k) + (tileW - w) / 2, ay = ySlot(k) + (tileH - h) / 2
             return x >= ax && x <= ax + w && y >= ay && y <= ay + h
         }
@@ -162,6 +162,13 @@ Window {
             azione = a
             nomiAzione = nomi
         }
+        // X sulla scheda: chiude solo quella, con la stessa conferma
+        function chiediChiudi(nome) {
+            var v = {}; v[nome] = true
+            selezione = v
+            bersaglio = nome
+            chiedi("chiudi")
+        }
         function annulla() { azione = ""; nomiAzione = []; if (destinatario() !== "") testoCampo.forceActiveFocus() }
         function conferma() {
             var nomi = nomiAzione.slice()
@@ -186,10 +193,10 @@ Window {
             property string testo: ""
             property bool attivo: true
             signal premuto()
-            height: 30
-            radius: 6
+            height: 36
+            radius: 8
             width: etichetta.implicitWidth + 28
-            color: attivo ? "#1d2027" : "#14161b"
+            color: "transparent"
             border.color: attivo ? "#3a4150" : "#22262e"
             Text {
                 id: etichetta
@@ -209,38 +216,95 @@ Window {
         Row {
             id: barra
             x: 12
-            y: 10
+            y: 12
             spacing: 8
             Repeater {
                 model: muro.schede
-                delegate: Rectangle {
+                delegate: Item {
+                    id: scheda
                     required property string modelData
-                    width: testoScheda.implicitWidth + 28
-                    height: 30
-                    radius: 6
-                    color: muro.scheda === modelData ? "#1d2027" : "transparent"
-                    border.color: muro.scheda === modelData ? "#5aa9ff" : "#2c313b"
+                    readonly property bool attiva: muro.scheda === modelData
+                    readonly property var al: muro.allerte[modelData] || ({ n: 0, liv: 0 })
+                    readonly property var stileAllerta: al.liv > 0 ? radice.livelli[al.liv] : ({ colore: "#ffd66b", periodo: 1000, minOp: 1.0 })
+                    width: testoScheda.implicitWidth + 32 + (al.n > 0 ? badge.width + 14 : 0)
+                    height: 40
+
+                    // corpo della scheda: sfondo, linguetta alta sull'attiva
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: 8
+                        color: scheda.attiva ? "#1d2027" : (ma.containsMouse ? "#161922" : "transparent")
+                        // linea d'accento in basso sulla scheda attiva
+                        Rectangle {
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.bottom: parent.bottom
+                            height: 3
+                            color: scheda.attiva ? "#5aa9ff" : "transparent"
+                        }
+                    }
                     Text {
                         id: testoScheda
-                        anchors.centerIn: parent
-                        text: modelData === "Tutte" ? radice.t("tab_all") : modelData
-                        color: "#e6e8ec"
+                        anchors.left: parent.left
+                        anchors.leftMargin: 16
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: scheda.modelData === "Tutte" ? radice.t("tab_all") : scheda.modelData
+                        color: scheda.attiva ? "#ffffff" : "#aab2bf"
                         font.pixelSize: 14
-                        font.bold: muro.scheda === modelData
+                        font.bold: scheda.attiva
+                    }
+                    // badge con il numero di sessioni in attenzione: lampeggia e cambia colore con il livello
+                    Row {
+                        id: badge
+                        visible: scheda.al.n > 0
+                        anchors.right: parent.right
+                        anchors.rightMargin: 12
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 5
+                        Rectangle {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 7
+                            height: 7
+                            radius: 4
+                            color: scheda.stileAllerta.colore
+                        }
+                        Text {
+                            id: testoBadge
+                            text: scheda.al.n
+                            color: scheda.stileAllerta.colore
+                            font.pixelSize: 13
+                            font.bold: true
+                        }
+                        SequentialAnimation on opacity {
+                            running: badge.visible
+                            loops: Animation.Infinite
+                            NumberAnimation { from: scheda.stileAllerta.minOp; to: 1.0; duration: scheda.stileAllerta.periodo / 2; easing.type: Easing.InOutSine }
+                            NumberAnimation { from: 1.0; to: scheda.stileAllerta.minOp; duration: scheda.stileAllerta.periodo / 2; easing.type: Easing.InOutSine }
+                        }
                     }
                     MouseArea {
+                        id: ma
                         anchors.fill: parent
-                        onClicked: { radice.ingrandito = ""; radice.selezione = ({}); muro.scegli(modelData) }
+                        hoverEnabled: true
+                        onClicked: { radice.ingrandito = ""; radice.selezione = ({}); muro.scegli(scheda.modelData) }
                     }
                 }
             }
+        }
+        // filo sotto le schede: la scheda attiva si stacca da questa linea
+        Rectangle {
+            x: 12
+            y: 54
+            width: radice.width - 24
+            height: 1
+            color: "#2c313b"
         }
 
         Row {
             id: comandi
             anchors.right: parent.right
             anchors.rightMargin: 12
-            y: 10
+            y: 14
             spacing: 8
             Bottone {
                 visible: radice.ingrandito !== ""
@@ -459,9 +523,9 @@ Window {
         Item {
             id: griglia
             x: 12
-            y: 52
+            y: 62
             width: radice.width - 24
-            height: radice.height - 52 - 84
+            height: radice.height - 62 - 84
 
             // segnaposto: il posto di destinazione, acceso, con il numero della posizione
             Rectangle {
@@ -515,13 +579,20 @@ Window {
                 z: 50
                 acceptedButtons: Qt.LeftButton
                 hoverEnabled: true
-                cursorShape: radice.trascinato !== "" ? Qt.ClosedHandCursor : (suTesta ? Qt.OpenHandCursor : Qt.ArrowCursor)
+                cursorShape: radice.trascinato !== "" ? Qt.ClosedHandCursor : (suX ? Qt.PointingHandCursor : (suTesta ? Qt.OpenHandCursor : Qt.ArrowCursor))
                 property bool suTesta: false        // il puntatore è su un'intestazione: da lì si trascina
+                property bool suX: false            // il puntatore è sulla X di chiusura
                 property string nomePremuto: ""     // riquadro da trascinare (solo dall'intestazione)
                 property string nomeCliccato: ""    // riquadro toccato (per selezionarlo)
                 property bool suAvviso: false
+                property string nomeX: ""           // X di chiusura premuta su questo riquadro
                 property real premX: 0
                 property real premY: 0
+
+                // la X sta nei 30 px in alto a destra dell'intestazione
+                function dentroX(k, x, y) {
+                    return x - radice.xSlot(k) >= radice.tileW - 30 && y - radice.ySlot(k) <= 30
+                }
 
                 function riquadroSotto(x, y) {
                     if (radice.ingrandito !== "") return -1
@@ -533,11 +604,12 @@ Window {
                 }
 
                 onPressed: (mouse) => {
-                    nomePremuto = ""; nomeCliccato = ""; suAvviso = false
+                    nomePremuto = ""; nomeCliccato = ""; suAvviso = false; nomeX = ""
                     var k = riquadroSotto(mouse.x, mouse.y)
                     if (k < 0) return
                     var nome = radice.visuale[k]
                     if (nome === "__segnaposto__") return
+                    if (dentroX(k, mouse.x, mouse.y)) { nomeX = nome; return }
                     premX = mouse.x; premY = mouse.y
                     nomeCliccato = nome
                     suAvviso = radice.inAllerta(k, mouse.x, mouse.y)
@@ -552,7 +624,9 @@ Window {
                 onPositionChanged: (mouse) => {
                     if (!pressed) {
                         var h = riquadroSotto(mouse.x, mouse.y)
-                        var t = h >= 0 && mouse.y - radice.ySlot(h) <= 30 && !radice.inAllerta(h, mouse.x, mouse.y)
+                        var x = h >= 0 && dentroX(h, mouse.x, mouse.y)
+                        var t = h >= 0 && !x && mouse.y - radice.ySlot(h) <= 30 && !radice.inAllerta(h, mouse.x, mouse.y)
+                        if (x !== suX) suX = x
                         if (t !== suTesta) suTesta = t
                         return
                     }
@@ -584,7 +658,7 @@ Window {
                     radice.annullaTrascinamento()
                     nomePremuto = ""; nomeCliccato = ""
                 }
-                onExited: suTesta = false
+                onExited: { suTesta = false; suX = false }
 
                 // rotella: scorre il testo del riquadro sotto il puntatore (su = più vecchie righe)
                 onWheel: (wheel) => {
@@ -601,6 +675,12 @@ Window {
                 }
 
                 onReleased: (mouse) => {
+                    if (nomeX !== "") {
+                        var kx = riquadroSotto(mouse.x, mouse.y)
+                        if (kx >= 0 && radice.visuale[kx] === nomeX && dentroX(kx, mouse.x, mouse.y)) radice.chiediChiudi(nomeX)
+                        nomeX = ""
+                        return
+                    }
                     if (radice.trascinato !== "") {
                         if (radice.posto >= 0) muro.sposta(radice.trascinato, radice.posto)
                     } else if (nomeCliccato !== "") {
@@ -711,10 +791,19 @@ Window {
                                 Text { text: tile.nome; color: "#ffffff"; font.pixelSize: 15; font.bold: true }
                                 Text { text: radice.statoEtichetta(tile.d); color: "#c9d1dc"; font.pixelSize: 13 }
                             }
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                anchors.right: parent.right
+                                anchors.rightMargin: 9
+                                text: "✕"
+                                color: "#c9d1dc"
+                                font.pixelSize: 15
+                                font.bold: true
+                            }
                             Row {
                                 anchors.verticalCenter: parent.verticalCenter
                                 anchors.right: parent.right
-                                anchors.rightMargin: 10
+                                anchors.rightMargin: 34
                                 spacing: 10
                                 Text {
                                     visible: tile.fase !== ""
@@ -785,11 +874,11 @@ Window {
                         Rectangle {
                             id: allerta
                             anchors.centerIn: parent
-                            width: Math.min(300, tile.width - 16)
-                            height: 124
-                            radius: 24
+                            width: Math.min(230, tile.width - 16)
+                            height: 84
+                            radius: 14
                             color: "#0f1116"
-                            border.width: 2
+                            border.width: 1.5
                             border.color: tile.colAllerta
                             visible: tile.liv > 0
                             Column {
@@ -799,13 +888,13 @@ Window {
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     text: tile.liv === 4 ? "✖" : "⚠"
                                     color: tile.colAllerta
-                                    font.pixelSize: 52
+                                    font.pixelSize: 28
                                 }
                                 Text {
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     text: tile.liv === 4 ? radice.t("dead_alert") : radice.tn("wait_min", tile.d.attesa_min || 0)
                                     color: tile.colAllerta
-                                    font.pixelSize: 20
+                                    font.pixelSize: 15
                                     font.bold: true
                                 }
                             }
