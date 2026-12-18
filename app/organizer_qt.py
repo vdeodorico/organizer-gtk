@@ -7,6 +7,7 @@ gestisce l'attesa riconosciuta, il «riassumi e reset» e le traduzioni in i18n/
 """
 import json
 import os
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -76,6 +77,17 @@ def inserisci(completa, nome, visibili, indice):
     return lista
 
 
+STORICO_FILE = HERE / "storico_comandi.json"   # comandi inviati dal campo del muro (Su/Giù)
+
+
+def carica_storico():
+    try:
+        with open(STORICO_FILE, encoding="utf-8") as f:
+            return [x for x in json.load(f) if isinstance(x, str)][-200:]
+    except (OSError, ValueError):
+        return []
+
+
 class Muro(QObject):
     datiCambiati = Signal()
     nomiCambiati = Signal()
@@ -96,6 +108,7 @@ class Muro(QObject):
         self._scheda = TAB_TUTTE
         self._ordine_tutte = leggi_ordine()
         self._con = None
+        self._storico = carica_storico()
         self._lingue = carica_lingue()
         self._lingua = lingua_iniziale(self._lingue)
         self._riconosciuti = {}   # nome -> {ts_ev, quando, ritorno}
@@ -103,6 +116,22 @@ class Muro(QObject):
         self._avviso = ""
         self._timer = QTimer(self)
         self._timer.timeout.connect(self.tick)
+
+    @Property("QVariant", constant=True)
+    def storico(self):
+        return self._storico
+
+    @Slot(str)
+    def salvaComando(self, testo):
+        """Ricorda un comando inviato dal campo, anche dopo il riavvio."""
+        if not testo or (self._storico and self._storico[-1] == testo):
+            return
+        self._storico = (self._storico + [testo])[-200:]
+        try:
+            with open(STORICO_FILE, "w", encoding="utf-8") as f:
+                json.dump(self._storico, f, ensure_ascii=False)
+        except OSError as e:
+            print("storico non salvato:", e, file=sys.stderr)
 
     # ---- testi ----
     def _t(self, chiave, **kw):
@@ -154,7 +183,7 @@ class Muro(QObject):
     # ---- avvio e aggiornamento periodico ----
     def avvia(self):
         self.tick()
-        self._timer.start(2000)
+        self._timer.start(1000)
 
     def _avvisa(self, chiave, **kw):
         self._avviso = self._t(chiave, **kw)
@@ -223,15 +252,15 @@ class Muro(QObject):
 
     # ---- riassumi e reset ----
     def _e_shell(self, nome):
-        r = org.tmux("display-message", "-p", "-t", nome, "#{pane_current_command}")
+        r = org.tmux("display-message", "-p", "-t", "=" + nome + ":", "#{pane_current_command}")
         return r.returncode != 0 or r.stdout.strip().lower() in SHELL
 
     def _invia(self, nome, testo):
         if self._e_shell(nome):
             return False
-        org.tmux("send-keys", "-t", nome, "-l", testo)
+        org.tmux("send-keys", "-t", "=" + nome + ":", "-l", testo)
         time.sleep(0.15)   # Claude Code deve finire di leggere il testo prima dell'invio
-        org.tmux("send-keys", "-t", nome, "Enter")
+        org.tmux("send-keys", "-t", "=" + nome + ":", "Enter")
         return True
 
     def _controlla_pendenti(self, adesso):
@@ -326,6 +355,52 @@ class Muro(QObject):
             visibili = [n for n in completa if n in self._dati and n != nome]
             schede[tab] = inserisci(completa, nome, visibili, indice)
             org.salva_schede(schede)
+        self.tick()
+
+    @Slot(str, str)
+    def scrivi(self, nome, testo):
+        """Scrive una riga digitata dall'utente nella sessione (anche se è in attesa di una risposta)."""
+        if nome not in self._dati or not testo:
+            return
+        org.tmux("send-keys", "-t", "=" + nome + ":", "-l", "--", testo)
+        time.sleep(0.15)
+        org.tmux("send-keys", "-t", "=" + nome + ":", "Enter")
+        self.tick()
+
+    @Slot(str, str)
+    def tasto(self, nome, tasto):
+        """Manda un tasto speciale, solo dall'elenco consentito."""
+        if nome not in self._dati or tasto not in ("Escape", "C-c"):
+            return
+        org.tmux("send-keys", "-t", "=" + nome + ":", tasto)
+        self.tick()
+
+    @Slot(str)
+    def apriTerminale(self, nome):
+        """Apre la sessione in una finestra di terminale vera (tmux attach): li si scrive come in una sessione normale."""
+        if nome not in self._dati:
+            return
+        comando = ["tmux", "-L", org.TMUX_SOCK, "attach", "-t", "=" + nome]
+        for terminale in (["gnome-terminal", "--"], ["x-terminal-emulator", "-e"]):
+            try:
+                subprocess.Popen(terminale + comando, start_new_session=True)
+                return
+            except FileNotFoundError:
+                continue
+        self._avvisa("msg_no_terminal")
+
+    @Slot(str)
+    def chiudi(self, nomi_csv):
+        """Chiude (kill-session) le sessioni indicate. Il clic di conferma è fatto in QML."""
+        nomi = [n for n in nomi_csv.split(",") if n and n in self._dati]
+        if not nomi:
+            self._avvisa("msg_none_selected")
+            return
+        for nome in nomi:
+            org.tmux("kill-session", "-t", "=" + nome)
+            self._riconosciuti.pop(nome, None)
+            self._pendenti.pop(nome, None)
+        self._avvisa("msg_closed", n=len(nomi))
         self.tick()
 
 

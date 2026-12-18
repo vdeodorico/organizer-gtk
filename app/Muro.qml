@@ -26,6 +26,10 @@ Window {
         property real offX: 0
         property real offY: 0
         property var selezione: ({})     // nome -> true
+        property string ingrandito: ""   // riquadro a tutta finestra ("" = muro)
+        focus: true
+        Keys.onEscapePressed: ingrandito = ""
+        Component.onCompleted: forceActiveFocus()
 
         readonly property int nTotale: muro.nomi.length
         readonly property int colonne: Math.max(1, Math.ceil(Math.sqrt(nTotale)))
@@ -107,12 +111,71 @@ Window {
             for (var k in selezione) if (selezione[k] && muro.dati[k]) r.push(k)
             return r
         }
-        property bool armato: false
-        Timer {
-            id: armaTimer
-            interval: 5000
-            onTriggered: radice.armato = false
+        // ---- destinatario, azioni e conferma ----
+        // scrivere e apri-nel-terminale vanno a un solo riquadro: quello ingrandito, o l'unico selezionato
+        // destinatario della scrittura: la sessione ingrandita, altrimenti quella cliccata per ultima
+        property string bersaglio: ""
+        // storico dei comandi inviati dal campo: Su/Giù li richiamano come in un terminale
+        property var storico: muro.storico
+        // quante righe, dal fondo, sono scorse via dalla vista di ogni sessione (0 = in fondo)
+        property var scorrimento: ({})
+        function scorri(nome, righe) {
+            var n = muro.dati[nome] && muro.dati[nome].anteprima ? muro.dati[nome].anteprima.length : 0
+            var o = {}
+            for (var k in scorrimento) o[k] = scorrimento[k]
+            o[nome] = Math.max(0, Math.min(n - 1, (scorrimento[nome] || 0) + righe))
+            scorrimento = o
         }
+        function fondo(nome) {
+            if (!scorrimento[nome]) return
+            var o = {}
+            for (var k in scorrimento) o[k] = scorrimento[k]
+            delete o[nome]
+            scorrimento = o
+        }
+        property int posStorico: -1
+        function ricorda(testo) {
+            if (testo === "") return
+            muro.salvaComando(testo)
+            var s = storico.slice()
+            if (s.length === 0 || s[s.length - 1] !== testo) s.push(testo)
+            storico = s.slice(-200)
+            posStorico = -1
+        }
+        function destinatario() {
+            if (ingrandito !== "" && muro.dati[ingrandito]) return ingrandito
+            if (bersaglio !== "" && muro.dati[bersaglio]) return bersaglio
+            return ""
+        }
+        // chiudere e riassumere: prima la selezione, senza selezione la sessione destinataria
+        function chiudibili() {
+            var s = selezionati()
+            if (s.length > 0) return s
+            return destinatario() !== "" ? [destinatario()] : []
+        }
+        // riassunto e chiusura passano sempre da una finestra di conferma
+        property string azione: ""      // "riassumi" | "chiudi" | ""
+        property var nomiAzione: []
+        function chiedi(a) {
+            var nomi = a === "riassumi" ? (selezionati().length ? selezionati() : (destinatario() ? [destinatario()] : [])) : chiudibili()
+            if (nomi.length === 0) return
+            azione = a
+            nomiAzione = nomi
+        }
+        function annulla() { azione = ""; nomiAzione = []; if (destinatario() !== "") testoCampo.forceActiveFocus() }
+        function conferma() {
+            var nomi = nomiAzione.slice()
+            var a = azione
+            annulla()
+            if (a === "riassumi") muro.riassumiEReset(nomi.join(","))
+            if (a === "chiudi") {
+                if (nomi.indexOf(ingrandito) >= 0) ingrandito = ""
+                muro.chiudi(nomi.join(","))
+            }
+            selezione = ({})
+            if (destinatario() !== "") testoCampo.forceActiveFocus()
+        }
+
         readonly property int idxLingua: {
             for (var i = 0; i < muro.lingue.length; i++) if (muro.lingue[i].code === muro.lingua) return i
             return 0
@@ -167,7 +230,7 @@ Window {
                     }
                     MouseArea {
                         anchors.fill: parent
-                        onClicked: muro.scegli(modelData)
+                        onClicked: { radice.ingrandito = ""; radice.selezione = ({}); muro.scegli(modelData) }
                     }
                 }
             }
@@ -179,6 +242,11 @@ Window {
             anchors.rightMargin: 12
             y: 10
             spacing: 8
+            Bottone {
+                visible: radice.ingrandito !== ""
+                testo: radice.t("back_wall")
+                onPremuto: radice.ingrandito = ""
+            }
             Bottone {
                 testo: radice.t("select_all")
                 onPremuto: {
@@ -193,25 +261,173 @@ Window {
                 onPremuto: radice.selezione = ({})
             }
             Bottone {
-                // invio in due tempi: il primo clic arma, il secondo (entro 5 s) invia
-                testo: radice.armato ? radice.tn("summarize_confirm", radice.selezionati().length)
-                                     : radice.tn("summarize", radice.selezionati().length)
+                testo: radice.tn("summarize", radice.selezionati().length)
                 attivo: radice.selezionati().length > 0
-                onPremuto: {
-                    if (!radice.armato) {
-                        radice.armato = true
-                        armaTimer.restart()
-                        return
-                    }
-                    radice.armato = false
-                    armaTimer.stop()
-                    muro.riassumiEReset(radice.selezionati().join(","))
-                    radice.selezione = ({})
-                }
+                onPremuto: radice.chiedi("riassumi")
+            }
+            Bottone {
+                testo: radice.tn("close_n", radice.chiudibili().length)
+                attivo: radice.chiudibili().length > 0
+                onPremuto: radice.chiedi("chiudi")
+            }
+            Bottone {
+                testo: radice.t("open_terminal")
+                attivo: radice.destinatario() !== ""
+                onPremuto: muro.apriTerminale(radice.destinatario())
             }
             Bottone {
                 testo: radice.t("language_label") + ": " + (muro.lingue.length ? muro.lingue[radice.idxLingua].nome : "")
                 onPremuto: muro.cambiaLingua(muro.lingue[(radice.idxLingua + 1) % muro.lingue.length].code)
+            }
+        }
+
+        // ---- campo di scrittura: sempre visibile in basso; scrive al destinatario ----
+        Rectangle {
+            id: campo
+            z: 60
+            x: 12
+            y: radice.height - 72
+            width: radice.width - 24 - 170
+            height: 34
+            radius: 6
+            color: radice.destinatario() !== "" ? "#1d2027" : "#14161b"
+            border.color: radice.destinatario() !== "" ? "#5aa9ff" : "#22262e"
+            TextInput {
+                id: testoCampo
+                objectName: "campoScrivi"
+                anchors.left: parent.left
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                anchors.right: parent.right
+                anchors.leftMargin: 8
+                anchors.rightMargin: 170
+                color: "#e6e8ec"
+                font.pixelSize: 14
+                clip: true
+                readOnly: radice.destinatario() === ""
+                Keys.onUpPressed: {
+                    if (radice.storico.length === 0) return
+                    if (radice.posStorico < 0) radice.posStorico = radice.storico.length
+                    radice.posStorico = Math.max(0, radice.posStorico - 1)
+                    text = radice.storico[radice.posStorico]
+                    cursorPosition = text.length
+                }
+                Keys.onDownPressed: {
+                    if (radice.posStorico < 0) return
+                    radice.posStorico = radice.posStorico + 1
+                    if (radice.posStorico >= radice.storico.length) { radice.posStorico = -1; text = "" }
+                    else text = radice.storico[radice.posStorico]
+                    cursorPosition = text.length
+                }
+                Keys.onEscapePressed: {
+                    if (radice.azione !== "") radice.annulla()
+                    else radice.ingrandito = ""
+                }
+                onAccepted: {
+                    var d = radice.destinatario()
+                    if (text !== "" && d !== "") { radice.ricorda(text); radice.fondo(d); muro.scrivi(d, text) }
+                    text = ""
+                }
+                Text {
+                    anchors.fill: parent
+                    verticalAlignment: Text.AlignVCenter
+                    text: radice.destinatario() !== "" ? "" : radice.t("write_pick")
+                    color: "#8a93a3"
+                    font.pixelSize: 13
+                    visible: testoCampo.text === "" && radice.destinatario() === ""
+                }
+                // il destinatario resta sempre leggibile a destra del testo
+                Text {
+                    anchors.right: parent.right
+                    anchors.rightMargin: 8
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: radice.destinatario() !== "" ? radice.tn("write_to_short", radice.destinatario()) : ""
+                    color: "#5aa9ff"
+                    font.pixelSize: 13
+                    font.bold: true
+                }
+            }
+        }
+        Row {
+            z: 60
+            x: radice.width - 12 - width
+            y: radice.height - 70
+            spacing: 6
+            Bottone {
+                testo: "Esc"
+                attivo: radice.destinatario() !== ""
+                onPremuto: { muro.tasto(radice.destinatario(), "Escape"); testoCampo.forceActiveFocus() }
+            }
+            Bottone {
+                testo: "Ctrl-C"
+                attivo: radice.destinatario() !== ""
+                onPremuto: { muro.tasto(radice.destinatario(), "C-c"); testoCampo.forceActiveFocus() }
+            }
+        }
+
+        // ---- finestra di conferma: riassunto e chiusura ----
+        Rectangle {
+            id: avvisoConferma
+            anchors.fill: parent
+            z: 100
+            visible: radice.azione !== ""
+            color: "#b0000000"
+            focus: visible
+            onVisibleChanged: if (visible) forceActiveFocus()
+            Keys.onEscapePressed: radice.annulla()
+            MouseArea { anchors.fill: parent }   // i clic non passano sotto
+            Rectangle {
+                anchors.centerIn: parent
+                width: 560
+                height: contenuto.height + 40
+                radius: 12
+                color: "#171a21"
+                border.width: 2
+                border.color: radice.azione === "chiudi" ? "#ff4d4d" : "#5aa9ff"
+                Column {
+                    id: contenuto
+                    x: 20
+                    y: 20
+                    width: parent.width - 40
+                    spacing: 12
+                    Text {
+                        width: parent.width
+                        wrapMode: Text.Wrap
+                        color: "#ffffff"
+                        font.pixelSize: 18
+                        font.bold: true
+                        text: radice.azione === "chiudi"
+                              ? radice.tn("confirm_close", radice.nomiAzione.length)
+                              : radice.tn("confirm_summary", radice.nomiAzione.length)
+                    }
+                    Text {
+                        width: parent.width
+                        wrapMode: Text.Wrap
+                        color: "#c9d1dc"
+                        font.pixelSize: 14
+                        text: radice.nomiAzione.join(", ")
+                    }
+                    Text {
+                        width: parent.width
+                        wrapMode: Text.Wrap
+                        visible: radice.azione === "chiudi"
+                        color: "#ff8a8a"
+                        font.pixelSize: 13
+                        text: radice.t("undo_warning")
+                    }
+                    Row {
+                        anchors.right: parent.right
+                        spacing: 10
+                        Bottone {
+                            testo: radice.t("cancel")
+                            onPremuto: radice.annulla()
+                        }
+                        Bottone {
+                            testo: radice.t("confirm")
+                            onPremuto: radice.conferma()
+                        }
+                    }
+                }
             }
         }
 
@@ -245,7 +461,7 @@ Window {
             x: 12
             y: 52
             width: radice.width - 24
-            height: radice.height - 52 - 30
+            height: radice.height - 52 - 84
 
             // segnaposto: il posto di destinazione, acceso, con il numero della posizione
             Rectangle {
@@ -308,6 +524,7 @@ Window {
                 property real premY: 0
 
                 function riquadroSotto(x, y) {
+                    if (radice.ingrandito !== "") return -1
                     for (var k = 0; k < radice.nTotale; k++) {
                         var ix = radice.xSlot(k), iy = radice.ySlot(k)
                         if (x >= ix && x < ix + radice.tileW && y >= iy && y < iy + radice.tileH) return k
@@ -351,11 +568,37 @@ Window {
                     if (p !== radice.posto) radice.posto = p
                 }
 
+                // doppio clic: ingrandisce il riquadro; un altro doppio clic torna al muro
+                onDoubleClicked: (mouse) => {
+                    if (radice.ingrandito !== "") { radice.ingrandito = ""; return }
+                    var k = riquadroSotto(mouse.x, mouse.y)
+                    if (k < 0) return
+                    var nome = radice.visuale[k]
+                    if (nome === "__segnaposto__" || radice.inAllerta(k, mouse.x, mouse.y)) return
+                    radice.annullaTrascinamento()
+                    radice.bersaglio = nome
+                    radice.ingrandito = nome
+                }
+
                 onCanceled: {
                     radice.annullaTrascinamento()
                     nomePremuto = ""; nomeCliccato = ""
                 }
                 onExited: suTesta = false
+
+                // rotella: scorre il testo del riquadro sotto il puntatore (su = più vecchie righe)
+                onWheel: (wheel) => {
+                    var nome = radice.ingrandito !== "" ? radice.ingrandito : ""
+                    if (nome === "") {
+                        var k = riquadroSotto(wheel.x, wheel.y)
+                        if (k < 0) return
+                        nome = radice.visuale[k]
+                        if (nome === "__segnaposto__") return
+                    }
+                    var passi = Math.round(wheel.angleDelta.y / 120) * 3
+                    if (passi !== 0) radice.scorri(nome, passi)
+                    wheel.accepted = true
+                }
 
                 onReleased: (mouse) => {
                     if (radice.trascinato !== "") {
@@ -363,14 +606,21 @@ Window {
                     } else if (nomeCliccato !== "") {
                         var k = riquadroSotto(mouse.x, mouse.y)
                         if (k >= 0 && suAvviso && radice.inAllerta(k, mouse.x, mouse.y)) {
+                            // toglie l'avviso e rende anche questa sessione destinataria della scrittura
                             muro.riconosci(nomeCliccato)
+                            var v = {}; v[nomeCliccato] = true; radice.selezione = v
+                            radice.bersaglio = nomeCliccato
                         } else if (Math.hypot(mouse.x - premX, mouse.y - premY) < 6) {
-                            radice.alterna(nomeCliccato)
+                            // clic: questa sessione diventa destinataria e unica selezionata; Ctrl+clic aggiunge o toglie
+                            if (mouse.modifiers & Qt.ControlModifier) radice.alterna(nomeCliccato)
+                            else { var u = {}; u[nomeCliccato] = true; radice.selezione = u }
+                            radice.bersaglio = nomeCliccato
                         }
                     }
                     radice.annullaTrascinamento()
                     nomePremuto = ""
                     nomeCliccato = ""
+                    if (radice.destinatario() !== "") testoCampo.forceActiveFocus()
                 }
             }
 
@@ -390,15 +640,16 @@ Window {
                     readonly property real minOp: liv > 0 ? radice.livelli[liv].minOp : 1
                     readonly property string colAllerta: liv > 0 ? radice.livelli[liv].colore : "#ffd66b"
 
-                    width: radice.tileW
-                    height: radice.tileH
-                    x: inTrascinamento ? radice.trasciX : radice.xSlot(Math.max(0, idx))
-                    y: inTrascinamento ? radice.trasciY : radice.ySlot(Math.max(0, idx))
+                    readonly property bool zoom: radice.ingrandito === nome
+                    width: zoom ? griglia.width : radice.tileW
+                    height: zoom ? griglia.height : radice.tileH
+                    x: inTrascinamento ? radice.trasciX : (zoom ? 0 : radice.xSlot(Math.max(0, idx)))
+                    y: inTrascinamento ? radice.trasciY : (zoom ? 0 : radice.ySlot(Math.max(0, idx)))
                     // sollevato: 1 mentre si trascina, torna a 0 dopo il rilascio (resta sopra finché atterra)
                     property real sollevato: inTrascinamento ? 1 : 0
                     Behavior on sollevato { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
                     z: sollevato > 0 ? 20 : 1
-                    visible: idx >= 0 || inTrascinamento
+                    visible: (idx >= 0 || inTrascinamento) && (radice.ingrandito === "" || radice.ingrandito === nome)
                     // si rimpicciolisce attorno al punto di presa: resta sotto il puntatore e lascia vedere la destinazione
                     transform: Scale {
                         origin.x: radice.offX
@@ -491,11 +742,27 @@ Window {
                             anchors.margins: 8
                             clip: true
                             verticalAlignment: Text.AlignBottom
-                            text: tile.d.anteprima ? tile.d.anteprima.join("\n") : ""
+                            text: {
+                                var r = tile.d.anteprima || []
+                                var off = radice.scorrimento[tile.nome] || 0
+                                return r.slice(0, Math.max(0, r.length - off)).join("\n")
+                            }
                             color: "#c9d1dc"
                             font.family: "monospace"
                             font.pixelSize: 12
                             wrapMode: Text.NoWrap
+                        }
+
+                        // indicatore: quante righe sono scorse via dal fondo
+                        Text {
+                            anchors.top: testa.bottom
+                            anchors.right: parent.right
+                            anchors.margins: 8
+                            visible: (radice.scorrimento[tile.nome] || 0) > 0
+                            text: "↑ " + (radice.scorrimento[tile.nome] || 0)
+                            color: "#5aa9ff"
+                            font.pixelSize: 12
+                            font.bold: true
                         }
 
                         // piede: modello, turni, contesto
