@@ -39,6 +39,7 @@
   "type_here": "Type to the session and press Enter…",
   "close_n": "Close ({n})",
   "confirm_close": "Close {n} sessions?",
+  "confirm_group": "Remove the group “{n}”? The sessions inside stay open.",
   "confirm_summary": "Ask {n} sessions for a summary, then clear them (/clear)?",
   "undo_warning": "Closed sessions cannot be reopened: unsaved work is lost.",
   "cancel": "Cancel",

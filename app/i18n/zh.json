@@ -39,6 +39,7 @@
   "type_here": "输入到会话中，然后按回车…",
   "close_n": "关闭（{n}）",
   "confirm_close": "关闭 {n} 个会话？",
+  "confirm_group": "移除分组“{n}”？其中的会话保持打开。",
   "confirm_summary": "让 {n} 个会话生成摘要，然后清空（/clear）？",
   "undo_warning": "已关闭的会话无法恢复：未保存的工作会丢失。",
   "cancel": "取消",

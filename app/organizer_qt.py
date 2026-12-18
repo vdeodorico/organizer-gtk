@@ -87,6 +87,19 @@ def inserisci(completa, nome, visibili, indice):
     return lista
 
 
+STATO_FILE = HERE / "stato_muro.json"            # posizione, scheda e zoom: alla riapertura restano uguali
+
+
+def carica_stato():
+    if STATO_FILE.exists():
+        try:
+            dati = json.loads(STATO_FILE.read_text(encoding="utf-8"))
+            return dati if isinstance(dati, dict) else {}
+        except (OSError, json.JSONDecodeError):
+            return {}
+    return {}
+
+
 STORICO_FILE = HERE / "storico_comandi.json"   # comandi inviati dal campo del muro (Su/Giù)
 
 
@@ -115,9 +128,11 @@ class Muro(QObject):
         self._dati = {}
         self._nomi = []      # riquadri della scheda corrente, nell'ordine di visualizzazione
         self._allerte = {}
+        self._stato_iniziale = carica_stato()
         self._membri = []    # stessi nomi in ordine alfabetico (per il Repeater)
-        self._schede = [TAB_TUTTE]
-        self._scheda = TAB_TUTTE
+        # gruppi già noti all'avvio, così la scheda salvata non viene scartata al primo giro
+        self._schede = [TAB_TUTTE] + [k for k in org.leggi_schede() if k != TAB_TUTTE]
+        self._scheda = self._stato_iniziale.get("scheda") or TAB_TUTTE
         self._ordine_tutte = leggi_ordine()
         self._con = None
         self._storico = carica_storico()
@@ -167,6 +182,21 @@ class Muro(QObject):
     @Property("QVariant", notify=schedeCambiate)
     def schede(self):
         return self._schede
+
+    @Property("QVariant", constant=True)
+    def statoIniziale(self):
+        return self._stato_iniziale
+
+    @Slot(str)
+    def salvaStato(self, testo_json):
+        """Salva lo stato della finestra (JSON dal QML). Errori di scrittura non fermano il muro."""
+        try:
+            dati = json.loads(testo_json)
+            if isinstance(dati, dict):
+                STATO_FILE.write_text(json.dumps(dati, ensure_ascii=False, indent=2), encoding="utf-8")
+                self._stato_iniziale = dati
+        except (OSError, json.JSONDecodeError):
+            pass
 
     @Property("QVariant", notify=allerteCambiate)
     def allerte(self):
@@ -415,6 +445,23 @@ class Muro(QObject):
             except FileNotFoundError:
                 continue
         self._avvisa("msg_no_terminal")
+
+    @Slot(str)
+    def eliminaScheda(self, nome):
+        """Toglie un gruppo dalla lista (schede.json). Le sessioni dentro restano aperte."""
+        if nome == TAB_TUTTE:
+            return
+        dati = org.leggi_schede()
+        if nome not in dati:
+            return
+        del dati[nome]
+        tmp = org.SCHEDE_FILE.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(dati, ensure_ascii=False, indent=2))
+        tmp.replace(org.SCHEDE_FILE)
+        if self._scheda == nome:
+            self._scheda = TAB_TUTTE
+            self.schedaCambiata.emit()
+        self.tick()
 
     @Slot(str)
     def chiudi(self, nomi_csv):

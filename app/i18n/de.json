@@ -39,6 +39,7 @@
   "type_here": "In die Sitzung schreiben und Enter drücken…",
   "close_n": "Schließen ({n})",
   "confirm_close": "{n} Sitzungen schließen?",
+  "confirm_group": "Gruppe „{n}“ entfernen? Die Sitzungen darin bleiben geöffnet.",
   "confirm_summary": "{n} Sitzungen um eine Zusammenfassung bitten und dann leeren (/clear)?",
   "undo_warning": "Geschlossene Sitzungen lassen sich nicht wieder öffnen: nicht gespeicherte Arbeit geht verloren.",
   "cancel": "Abbrechen",

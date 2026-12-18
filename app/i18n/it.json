@@ -39,6 +39,7 @@
   "type_here": "Scrivi nella sessione e premi Invio…",
   "close_n": "Chiudi ({n})",
   "confirm_close": "Chiudere {n} sessioni?",
+  "confirm_group": "Togliere il gruppo «{n}»? Le sessioni dentro restano aperte.",
   "confirm_summary": "Chiedere un riassunto a {n} sessioni e poi pulirle (/clear)?",
   "undo_warning": "Le sessioni chiuse non si riaprono: il lavoro non salvato va perso.",
   "cancel": "Annulla",

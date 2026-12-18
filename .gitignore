@@ -3,3 +3,4 @@ __pycache__/
 .token
 *.db
 app/storico_comandi.json
+app/stato_muro.json

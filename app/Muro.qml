@@ -9,6 +9,42 @@ Window {
     title: radice.t("app_title")
     color: "#0a0b0d"
 
+    // ---- stato alla chiusura: posizione, dimensione, scheda e zoom tornano uguali alla riapertura ----
+    readonly property var salvato: muro.statoIniziale
+    property string ultimoStato: ""
+    function ripristina() {
+        var v = salvato
+        if (!v || v.w === undefined) return
+        var sw = Screen.desktopAvailableWidth, sh = Screen.desktopAvailableHeight
+        var w = Math.max(640, Math.min(v.w, sw)), h = Math.max(480, Math.min(v.h, sh))
+        width = w
+        height = h
+        if (v.x !== undefined && v.y !== undefined && v.x >= 0 && v.y >= 0 && v.x + w <= sw && v.y + h <= sh) {
+            x = v.x
+            y = v.y
+        }
+    }
+    function statoCorrente() {
+        return JSON.stringify({ x: x, y: y, w: width, h: height, scheda: muro.scheda, ingrandito: radice.ingrandito })
+    }
+    function guarda() {
+        var t = statoCorrente()
+        if (t !== ultimoStato) { ultimoStato = t; muro.salvaStato(t) }
+    }
+    // ogni secondo: scrive solo se è cambiato qualcosa (posizione, scheda, zoom)
+    Timer { interval: 1000; repeat: true; running: true; onTriggered: finestra.guarda() }
+    // zoom: ripristinato quando le sessioni sono caricate
+    Timer {
+        interval: 1500
+        running: true
+        onTriggered: {
+            var z = finestra.salvato ? finestra.salvato.ingrandito : ""
+            if (z && muro.dati[z]) radice.ingrandito = z
+        }
+    }
+    onClosing: guarda()
+    Component.onCompleted: ripristina()
+
     Rectangle {
         id: radice
         anchors.fill: parent
@@ -169,6 +205,11 @@ Window {
             bersaglio = nome
             chiedi("chiudi")
         }
+        // X sulla scheda di gruppo: chiede conferma, poi toglie il gruppo (le sessioni restano)
+        function chiediGruppo(nome) {
+            azione = "gruppo"
+            nomiAzione = [nome]
+        }
         function annulla() { azione = ""; nomiAzione = []; if (destinatario() !== "") testoCampo.forceActiveFocus() }
         function conferma() {
             var nomi = nomiAzione.slice()
@@ -179,6 +220,7 @@ Window {
                 if (nomi.indexOf(ingrandito) >= 0) ingrandito = ""
                 muro.chiudi(nomi.join(","))
             }
+            if (a === "gruppo") muro.eliminaScheda(nomi[0])
             selezione = ({})
             if (destinatario() !== "") testoCampo.forceActiveFocus()
         }
@@ -226,7 +268,7 @@ Window {
                     readonly property bool attiva: muro.scheda === modelData
                     readonly property var al: muro.allerte[modelData] || ({ n: 0, liv: 0 })
                     readonly property var stileAllerta: al.liv > 0 ? radice.livelli[al.liv] : ({ colore: "#ffd66b", periodo: 1000, minOp: 1.0 })
-                    width: testoScheda.implicitWidth + 32 + (al.n > 0 ? badge.width + 14 : 0)
+                    width: testoScheda.implicitWidth + 24 + (al.n > 0 ? badge.width + 12 : 0) + (modelData !== "Tutte" ? 22 : 0)
                     height: 40
 
                     // corpo della scheda: sfondo, linguetta alta sull'attiva
@@ -246,7 +288,7 @@ Window {
                     Text {
                         id: testoScheda
                         anchors.left: parent.left
-                        anchors.leftMargin: 16
+                        anchors.leftMargin: 12
                         anchors.verticalCenter: parent.verticalCenter
                         text: scheda.modelData === "Tutte" ? radice.t("tab_all") : scheda.modelData
                         color: scheda.attiva ? "#ffffff" : "#aab2bf"
@@ -258,7 +300,7 @@ Window {
                         id: badge
                         visible: scheda.al.n > 0
                         anchors.right: parent.right
-                        anchors.rightMargin: 12
+                        anchors.rightMargin: scheda.modelData !== "Tutte" ? 26 : 10
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 5
                         Rectangle {
@@ -287,6 +329,26 @@ Window {
                         anchors.fill: parent
                         hoverEnabled: true
                         onClicked: { radice.ingrandito = ""; radice.selezione = ({}); muro.scegli(scheda.modelData) }
+                    }
+                    // X: solo sui gruppi, non su «Tutte»
+                    Text {
+                        id: xGruppo
+                        visible: scheda.modelData !== "Tutte"
+                        anchors.right: parent.right
+                        anchors.rightMargin: 9
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "✕"
+                        color: xMa.containsMouse ? "#ffffff" : "#8b93a1"
+                        font.pixelSize: 13
+                        font.bold: true
+                        MouseArea {
+                            id: xMa
+                            anchors.fill: parent
+                            anchors.margins: -8
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: { radice.chiediGruppo(scheda.modelData) }
+                        }
                     }
                 }
             }
@@ -462,7 +524,9 @@ Window {
                         font.bold: true
                         text: radice.azione === "chiudi"
                               ? radice.tn("confirm_close", radice.nomiAzione.length)
-                              : radice.tn("confirm_summary", radice.nomiAzione.length)
+                              : (radice.azione === "gruppo"
+                                 ? radice.tn("confirm_group", radice.nomiAzione[0])
+                                 : radice.tn("confirm_summary", radice.nomiAzione.length))
                     }
                     Text {
                         width: parent.width

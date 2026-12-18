@@ -39,6 +39,7 @@
   "type_here": "Escribe a la sesión y pulsa Intro…",
   "close_n": "Cerrar ({n})",
   "confirm_close": "¿Cerrar {n} sesiones?",
+  "confirm_group": "¿Quitar el grupo «{n}»? Las sesiones dentro siguen abiertas.",
   "confirm_summary": "¿Pedir un resumen a {n} sesiones y luego limpiarlas (/clear)?",
   "undo_warning": "Las sesiones cerradas no se pueden reabrir: el trabajo no guardado se pierde.",
   "cancel": "Cancelar",

@@ -39,6 +39,7 @@
   "type_here": "Écrivez dans la session puis Entrée…",
   "close_n": "Fermer ({n})",
   "confirm_close": "Fermer {n} sessions ?",
+  "confirm_group": "Retirer le groupe « {n} » ? Les sessions qu'il contient restent ouvertes.",
   "confirm_summary": "Demander un résumé à {n} sessions puis les vider (/clear) ?",
   "undo_warning": "Les sessions fermées ne se rouvrent pas : le travail non enregistré est perdu.",
   "cancel": "Annuler",
