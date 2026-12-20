@@ -52,5 +52,15 @@
   "msg_summary_failed": "«{n}»: सारांश सत्यापित नहीं, /clear नहीं भेजा गया",
   "msg_already_pending": "«{n}»: सारांश पहले से चल रहा है",
   "msg_reset_not_sent": "«{n}»: /clear नहीं भेजा गया",
-  "msg_changed_since_confirm": "«{n}»: पुष्टि के बाद बदल गई, कुछ नहीं भेजा गया"
+  "msg_changed_since_confirm": "«{n}»: पुष्टि के बाद बदल गई, कुछ नहीं भेजा गया",
+  "unit_d": "दि",
+  "unit_h": "घं",
+  "unit_min": "मि",
+  "wait_since": "प्रतीक्षा",
+  "more_actions": "और कार्य",
+  "count_one": "{n} सत्र",
+  "confirm_summary_one": "{n} सत्र से सारांश माँगें और फिर साफ़ करें (/clear)?",
+  "msg_summary_sent_one": "{n} सत्र से सारांश माँगा गया",
+  "wait_for": "प्रतीक्षा {n}",
+  "scroll_hint": "Shift + स्क्रॉल: दीवार को स्क्रॉल करें"
 }

@@ -52,5 +52,17 @@
   "msg_summary_failed": "«{n}»: Zusammenfassung nicht bestätigt, /clear nicht gesendet",
   "msg_already_pending": "«{n}»: Zusammenfassung läuft bereits",
   "msg_reset_not_sent": "«{n}»: /clear nicht gesendet",
-  "msg_changed_since_confirm": "«{n}»: nach der Bestätigung geändert, nichts gesendet"
+  "msg_changed_since_confirm": "«{n}»: nach der Bestätigung geändert, nichts gesendet",
+  "unit_d": "T",
+  "unit_h": "Std",
+  "unit_min": "Min",
+  "wait_since": "wartet seit",
+  "more_actions": "Weitere Aktionen",
+  "count_one": "{n} Sitzung",
+  "confirm_close_one": "{n} Sitzung schließen?",
+  "confirm_summary_one": "{n} Sitzung um eine Zusammenfassung bitten und dann leeren (/clear)?",
+  "msg_closed_one": "{n} Sitzung geschlossen",
+  "msg_summary_sent_one": "Zusammenfassung bei {n} Sitzung angefordert",
+  "wait_for": "wartet {n}",
+  "scroll_hint": "Umschalt + Rad: scrollt die Wand"
 }

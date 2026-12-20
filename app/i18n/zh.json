@@ -52,5 +52,12 @@
   "msg_summary_failed": "«{n}»：摘要未能确认，未发送 /clear",
   "msg_already_pending": "«{n}»：摘要已在进行中",
   "msg_reset_not_sent": "«{n}»：未发送 /clear",
-  "msg_changed_since_confirm": "«{n}»：确认后已变化，未发送"
+  "msg_changed_since_confirm": "«{n}»：确认后已变化，未发送",
+  "unit_d": "天",
+  "unit_h": "小时",
+  "unit_min": "分钟",
+  "wait_since": "等待",
+  "more_actions": "更多操作",
+  "wait_for": "等待 {n}",
+  "scroll_hint": "Shift + 滚轮：滚动墙面"
 }

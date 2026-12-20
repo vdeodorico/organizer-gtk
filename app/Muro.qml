@@ -52,7 +52,9 @@ Window {
 
         // ---- testi (dalle traduzioni in i18n/) ----
         function t(k) { var s = muro.stringhe; return (s && s[k]) ? s[k] : k }
-        function tn(k, n) { return t(k).replace("{n}", n) }
+        // plurali: la forma è scelta da Python, nella lingua corrente
+        function tn(k, n) { return muro.testoPlurale(k, n) }
+        function tnTesto(k, s) { return t(k).replace("{n}", s) }
 
         // ---- stato del trascinamento e della selezione ----
         property string trascinato: ""   // nome della sessione in trascinamento ("" = nessuno)
@@ -64,23 +66,40 @@ Window {
         property var selezione: ({})     // nome -> true
         property string ingrandito: ""   // riquadro a tutta finestra ("" = muro)
         focus: true
-        Keys.onEscapePressed: ingrandito = ""
+        Keys.onEscapePressed: {
+            if (trascinato !== "") { presa.nomePremuto = ""; annullaTrascinamento() }
+            else if (menuAperto) menuAperto = false
+            else ingrandito = ""
+        }
+        Keys.onPressed: (event) => {
+            if (event.key === Qt.Key_F11) {
+                finestra.visibility = finestra.visibility === Window.FullScreen ? Window.Windowed : Window.FullScreen
+                event.accepted = true
+            }
+        }
         Component.onCompleted: forceActiveFocus()
 
         readonly property int nTotale: muro.nomi.length
-        readonly property int colonne: Math.max(1, Math.ceil(Math.sqrt(nTotale)))
-        readonly property int righe: Math.max(1, Math.ceil(nTotale / colonne))
         readonly property int spazio: 8
-        readonly property real tileW: Math.max(1, (griglia.width - spazio * (colonne - 1)) / colonne)
-        readonly property real tileH: Math.max(1, (griglia.height - spazio * (righe - 1)) / righe)
-
-        function xSlot(k) { return (k % colonne) * (tileW + spazio) }
-        function ySlot(k) { return Math.floor(k / colonne) * (tileH + spazio) }
-        // posto sotto il puntatore: la cella della griglia che contiene (x, y), al massimo n
+        // sotto questa larghezza le azioni vanno nel menu «Altre azioni»
+        readonly property bool stretto: radice.width < 1200
+        property string sotto: ""        // riquadro sotto il puntatore, per la durata precisa
+        property bool menuAperto: false
+        // un solo calcolo dei riquadri (Python): disegno, destinazione del trascinamento, X e avvisi usano questi
+        readonly property var geo: muro.geometria(nTotale, scorr.width, scorr.height)
+        function rett(k) {
+            var r = geo.riquadri
+            return (k >= 0 && k < r.length) ? r[k] : { x: 0, y: 0, w: 1, h: 1 }
+        }
+        // posto sotto il puntatore: il riquadro il cui centro è più vicino a (x, y), tra i primi n+1
         function postoSotto(x, y, n) {
-            var c = Math.max(0, Math.min(colonne - 1, Math.floor((x + spazio / 2) / (tileW + spazio))))
-            var r = Math.max(0, Math.min(righe - 1, Math.floor((y + spazio / 2) / (tileH + spazio))))
-            return Math.min(r * colonne + c, n)
+            var migliore = 0, dmin = Infinity
+            for (var k = 0; k <= n && k < geo.riquadri.length; k++) {
+                var r = geo.riquadri[k]
+                var d = Math.pow(x - (r.x + r.w / 2), 2) + Math.pow(y - (r.y + r.h / 2), 2)
+                if (d < dmin) { dmin = d; migliore = k }
+            }
+            return migliore
         }
         function annullaTrascinamento() { trascinato = ""; posto = -1 }
 
@@ -93,15 +112,8 @@ Window {
         }
 
         // ---- attesa: livello 1..3 dopo 5, 10, 20 minuti; 4 = sessione morta ----
-        function livello(d) {
-            if (!d || !d.stato) return 0
-            if (d.stato === "morta") return 4
-            if (d.stato === "attesa" && (d.attesa_min || 0) >= 5) {
-                var m = d.attesa_min
-                return m >= 20 ? 3 : (m >= 10 ? 2 : 1)
-            }
-            return 0
-        }
+        // livello 0..4 calcolato in Python (livello_sessione): una sola regola per badge e riquadri
+        function livello(d) { return (d && d.livello) ? d.livello : 0 }
         // colore, periodo di un'oscillazione (ms) e opacità minima per livello: più tempo passa, più veloce e più accesa
         readonly property var livelli: ({
             1: { colore: "#ffd66b", periodo: 2400, minOp: 0.75 },
@@ -123,7 +135,7 @@ Window {
             if (d.stato === "morta") return t("state_dead")
             if (d.stato === "sconosciuto") return t("state_unknown")
             if (d.stato === "finita") return t("state_done")
-            if (d.stato === "attesa") return (d.attesa_min || 0) > 0 ? tn("wait_min", d.attesa_min) : t("state_wait")
+            if (d.stato === "attesa") return d.attesa_testo ? tnTesto("wait_for", d.attesa_testo) : t("state_wait")
             return t("state_work")
         }
 
@@ -132,8 +144,9 @@ Window {
             var nome = visuale[k]
             if (!nome || nome === "__segnaposto__") return false
             if (livello(muro.dati[nome]) === 0) return false
-            var w = Math.min(230, tileW - 16), h = 84
-            var ax = xSlot(k) + (tileW - w) / 2, ay = ySlot(k) + (tileH - h) / 2
+            var r = rett(k)
+            var w = Math.min(230, r.w - 16), h = 84
+            var ax = r.x + (r.w - w) / 2, ay = r.y + (r.h - h) / 2
             return x >= ax && x <= ax + w && y >= ay && y <= ay + h
         }
 
@@ -251,7 +264,7 @@ Window {
             property string testo: ""
             property bool attivo: true
             signal premuto()
-            height: 36
+            height: 40
             radius: 8
             width: etichetta.implicitWidth + 28
             color: "transparent"
@@ -271,10 +284,20 @@ Window {
         }
 
         // ---- barra in alto: schede a sinistra, comandi a destra ----
-        Row {
-            id: barra
+        // schede: scorrono orizzontalmente quando non entrano nella barra
+        Flickable {
+            id: barraScorr
             x: 12
             y: 12
+            width: Math.max(0, radice.width - 24 - (radice.stretto ? comandiStretti.width : comandi.width) - 16)
+            height: 40
+            contentWidth: barra.width
+            contentHeight: 40
+            clip: true
+            flickableDirection: Flickable.HorizontalFlick
+            boundsBehavior: Flickable.StopAtBounds
+        Row {
+            id: barra
             spacing: 8
             Repeater {
                 model: muro.schede
@@ -284,7 +307,7 @@ Window {
                     readonly property bool attiva: muro.scheda === modelData
                     readonly property var al: muro.allerte[modelData] || ({ n: 0, liv: 0 })
                     readonly property var stileAllerta: al.liv > 0 ? radice.livelli[al.liv] : ({ colore: "#ffd66b", periodo: 1000, minOp: 1.0 })
-                    width: testoScheda.implicitWidth + 24 + (al.n > 0 ? badge.width + 12 : 0) + (modelData !== "Tutte" ? 22 : 0)
+                    width: testoScheda.implicitWidth + contaScheda.implicitWidth + 36 + (al.n > 0 ? badge.width + 12 : 0) + (modelData !== "Tutte" ? 26 : 0)
                     height: 40
 
                     // corpo della scheda: sfondo, linguetta alta sull'attiva
@@ -310,6 +333,16 @@ Window {
                         color: scheda.attiva ? "#ffffff" : "#aab2bf"
                         font.pixelSize: 14
                         font.bold: scheda.attiva
+                    }
+                    // quante sessioni contiene la scheda
+                    Text {
+                        id: contaScheda
+                        anchors.left: testoScheda.right
+                        anchors.leftMargin: 6
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: scheda.al.tot || 0
+                        color: "#6f7786"
+                        font.pixelSize: 12
                     }
                     // badge con il numero di sessioni in attenzione: lampeggia e cambia colore con il livello
                     Row {
@@ -344,7 +377,16 @@ Window {
                         id: ma
                         anchors.fill: parent
                         hoverEnabled: true
-                        onClicked: { radice.ingrandito = ""; radice.selezione = ({}); radice.bersaglio = ""; muro.scegli(scheda.modelData) }
+                        onClicked: { radice.ingrandito = ""; radice.selezione = ({}); radice.bersaglio = ""; radice.annullaTrascinamento(); muro.scegli(scheda.modelData) }
+                    }
+                    // separatore prima della X: la X è un bersaglio a parte, non la presa della scheda
+                    Rectangle {
+                        visible: scheda.modelData !== "Tutte"
+                        x: scheda.width - 25
+                        y: 9
+                        width: 1
+                        height: 22
+                        color: "#2c313b"
                     }
                     // X: solo sui gruppi, non su «Tutte»
                     Text {
@@ -369,6 +411,7 @@ Window {
                 }
             }
         }
+        }
         // filo sotto le schede: la scheda attiva si stacca da questa linea
         Rectangle {
             x: 12
@@ -378,48 +421,104 @@ Window {
             color: "#2c313b"
         }
 
+        // azioni secondarie: una riga quando c'è spazio, altrimenti nel menu «Altre azioni»
+        readonly property var azioniElenco: ["tutte", "nessuna", "riassumi", "chiudi", "terminale", "lingua"]
+        function testoAzione(id) {
+            if (id === "tutte") return t("select_all")
+            if (id === "nessuna") return t("clear_selection")
+            if (id === "riassumi") return tn("summarize", selezionati().length)
+            if (id === "chiudi") return tn("close_n", chiudibili().length)
+            if (id === "terminale") return t("open_terminal")
+            if (id === "lingua") return t("language_label") + ": " + (muro.lingue.length ? muro.lingue[idxLingua].nome : "")
+            return ""
+        }
+        function attivaAzione(id) {
+            if (id === "nessuna" || id === "riassumi") return selezionati().length > 0
+            if (id === "chiudi") return chiudibili().length > 0
+            if (id === "terminale") return destinatario() !== ""
+            return true
+        }
+        function eseguiAzione(id) {
+            if (id === "tutte") {
+                var s = {}
+                for (var i = 0; i < muro.nomi.length; i++) s[muro.nomi[i]] = true
+                selezione = s
+            } else if (id === "nessuna") selezione = ({})
+            else if (id === "riassumi") chiedi("riassumi")
+            else if (id === "chiudi") chiedi("chiudi")
+            else if (id === "terminale") muro.apriTerminale(destinatario())
+            else if (id === "lingua") muro.cambiaLingua(muro.lingue[(idxLingua + 1) % muro.lingue.length].code)
+            menuAperto = false
+        }
+
         Row {
             id: comandi
             anchors.right: parent.right
             anchors.rightMargin: 12
             y: 14
             spacing: 8
+            visible: !radice.stretto
+            Bottone {
+                visible: radice.ingrandito !== ""
+                testo: radice.t("back_wall")
+                onPremuto: radice.ingrandito = ""
+            }
+            Repeater {
+                model: radice.azioniElenco
+                delegate: Bottone {
+                    required property string modelData
+                    testo: radice.testoAzione(modelData)
+                    attivo: radice.attivaAzione(modelData)
+                    onPremuto: radice.eseguiAzione(modelData)
+                }
+            }
+        }
+        Row {
+            id: comandiStretti
+            anchors.right: parent.right
+            anchors.rightMargin: 12
+            y: 14
+            spacing: 8
+            visible: radice.stretto
             Bottone {
                 visible: radice.ingrandito !== ""
                 testo: radice.t("back_wall")
                 onPremuto: radice.ingrandito = ""
             }
             Bottone {
-                testo: radice.t("select_all")
-                onPremuto: {
-                    var s = {}
-                    for (var i = 0; i < muro.nomi.length; i++) s[muro.nomi[i]] = true
-                    radice.selezione = s
+                testo: radice.t("more_actions")
+                onPremuto: radice.menuAperto = !radice.menuAperto
+            }
+        }
+        // menu delle azioni quando la finestra è stretta: stesse azioni, una per riga
+        Rectangle {
+            id: menuAzioni
+            visible: radice.stretto && radice.menuAperto
+            z: 90
+            x: radice.width - width - 12
+            y: 56
+            width: 260
+            height: colonnaMenu.height + 16
+            radius: 10
+            color: "#171a21"
+            border.width: 1
+            border.color: "#3a4150"
+            Column {
+                id: colonnaMenu
+                x: 8
+                y: 8
+                width: menuAzioni.width - 16
+                spacing: 6
+                Repeater {
+                    model: radice.azioniElenco
+                    delegate: Bottone {
+                        required property string modelData
+                        width: colonnaMenu.width
+                        testo: radice.testoAzione(modelData)
+                        attivo: radice.attivaAzione(modelData)
+                        onPremuto: radice.eseguiAzione(modelData)
+                    }
                 }
-            }
-            Bottone {
-                testo: radice.t("clear_selection")
-                attivo: radice.selezionati().length > 0
-                onPremuto: radice.selezione = ({})
-            }
-            Bottone {
-                testo: radice.tn("summarize", radice.selezionati().length)
-                attivo: radice.selezionati().length > 0
-                onPremuto: radice.chiedi("riassumi")
-            }
-            Bottone {
-                testo: radice.tn("close_n", radice.chiudibili().length)
-                attivo: radice.chiudibili().length > 0
-                onPremuto: radice.chiedi("chiudi")
-            }
-            Bottone {
-                testo: radice.t("open_terminal")
-                attivo: radice.destinatario() !== ""
-                onPremuto: muro.apriTerminale(radice.destinatario())
-            }
-            Bottone {
-                testo: radice.t("language_label") + ": " + (muro.lingue.length ? muro.lingue[radice.idxLingua].nome : "")
-                onPremuto: muro.cambiaLingua(muro.lingue[(radice.idxLingua + 1) % muro.lingue.length].code)
             }
         }
 
@@ -587,7 +686,7 @@ Window {
             font.pixelSize: 12
             text: radice.trascinato !== ""
                   ? "⠿ " + radice.trascinato + "  →  " + (radice.posto + 1) + " / " + muro.nomi.length + "  ·  " + radice.t("drop_here")
-                  : radice.tn("count", muro.nomi.length) + "  ·  " + radice.t("hint")
+                  : radice.tn("count", muro.nomi.length) + "  ·  " + radice.t("hint") + (radice.geo.altezza > scorr.height ? "  ·  " + radice.t("scroll_hint") : "")
             color: radice.trascinato !== "" ? "#8cc4ff" : "#8a93a3"
             font.bold: radice.trascinato !== ""
         }
@@ -601,35 +700,42 @@ Window {
             text: muro.avviso
         }
 
-        // ---- griglia ----
-        Item {
-            id: griglia
+        // ---- griglia: scorre in verticale quando i riquadri non hanno altezza leggibile (Shift + rotella) ----
+        Flickable {
+            id: scorr
             x: 12
             y: 62
             width: radice.width - 24
             height: radice.height - 62 - 84
+            contentWidth: width
+            contentHeight: griglia.height
+            clip: true
+            interactive: false
+            boundsBehavior: Flickable.StopAtBounds
+        Item {
+            id: griglia
+            width: scorr.width
+            height: Math.max(scorr.height, radice.geo.altezza)
 
-            // segnaposto: il posto di destinazione, acceso, con il numero della posizione
+            // segnaposto: il posto di destinazione, grigio e numerato
             Rectangle {
                 id: segnaposto
                 visible: radice.trascinato !== ""
-                width: radice.tileW
-                height: radice.tileH
-                x: radice.xSlot(Math.max(0, radice.posto))
-                y: radice.ySlot(Math.max(0, radice.posto))
+                readonly property var rq: radice.rett(Math.max(0, radice.posto))
+                width: rq.w
+                height: rq.h
+                x: rq.x
+                y: rq.y
                 radius: 10
-                color: "#12304f"
-                border.color: "#5aa9ff"
-                border.width: 3
-                // alone esterno: si vede anche quando il riquadro trascinato copre il centro
-                Rectangle {
-                    anchors.fill: parent
-                    anchors.margins: -5
-                    radius: 14
-                    color: "transparent"
-                    border.color: "#5aa9ff"
-                    border.width: 2
-                    opacity: 0.45
+                color: "#1f232b"
+                border.color: "#8a93a3"
+                border.width: 2
+                Text {
+                    anchors.centerIn: parent
+                    text: radice.posto + 1
+                    color: "#4a5263"
+                    font.pixelSize: 56
+                    font.bold: true
                 }
             }
             // etichetta della destinazione: sta sopra a tutto, così il riquadro trascinato non la copre
@@ -639,18 +745,40 @@ Window {
                 width: testoPosto.implicitWidth + 28
                 height: 34
                 radius: 17
-                color: "#5aa9ff"
-                border.color: "#0a0b0d"
-                border.width: 2
+                color: "#2a3040"
+                border.color: "#8a93a3"
+                border.width: 1
                 x: segnaposto.x + (segnaposto.width - width) / 2
                 y: segnaposto.y + segnaposto.height - height - 10
                 Text {
                     id: testoPosto
                     anchors.centerIn: parent
                     text: "«" + radice.trascinato + "»  →  " + (radice.posto + 1) + " / " + muro.nomi.length + "  ·  " + radice.t("drop_here")
-                    color: "#06121f"
+                    color: "#e6e8ec"
                     font.pixelSize: 15
                     font.bold: true
+                }
+            }
+            // durata precisa al passaggio del mouse su un avviso
+            Rectangle {
+                id: suggerimentoDurata
+                readonly property int idxS: radice.sotto !== "" ? radice.visuale.indexOf(radice.sotto) : -1
+                readonly property var rq: radice.rett(Math.max(0, idxS))
+                visible: radice.trascinato === "" && radice.ingrandito === "" && idxS >= 0 && radice.livello(muro.dati[radice.sotto]) > 0
+                z: 45
+                width: testoDurata.implicitWidth + 20
+                height: 28
+                radius: 6
+                color: "#0a0b0d"
+                border.color: "#3a4150"
+                x: Math.max(0, Math.min(rq.x + 10, scorr.width - width - 4))
+                y: rq.y + rq.h - 42
+                Text {
+                    id: testoDurata
+                    anchors.centerIn: parent
+                    color: "#e6e8ec"
+                    font.pixelSize: 12
+                    text: visible ? (muro.dati[radice.sotto].attesa_preciso || "") : ""
                 }
             }
 
@@ -673,14 +801,15 @@ Window {
 
                 // la X sta nei 30 px in alto a destra dell'intestazione
                 function dentroX(k, x, y) {
-                    return x - radice.xSlot(k) >= radice.tileW - 30 && y - radice.ySlot(k) <= 30
+                    var r = radice.rett(k)
+                    return x - r.x >= r.w - 30 && y - r.y <= 30
                 }
 
                 function riquadroSotto(x, y) {
                     if (radice.ingrandito !== "") return -1
                     for (var k = 0; k < radice.nTotale; k++) {
-                        var ix = radice.xSlot(k), iy = radice.ySlot(k)
-                        if (x >= ix && x < ix + radice.tileW && y >= iy && y < iy + radice.tileH) return k
+                        var r = radice.rett(k)
+                        if (x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) return k
                     }
                     return -1
                 }
@@ -695,11 +824,11 @@ Window {
                     premX = mouse.x; premY = mouse.y
                     nomeCliccato = nome
                     suAvviso = radice.inAllerta(k, mouse.x, mouse.y)
-                    var iy = radice.ySlot(k)
-                    if (mouse.y - iy <= 30 && !suAvviso) {
+                    var r = radice.rett(k)
+                    if (mouse.y - r.y <= 30 && !suAvviso) {
                         nomePremuto = nome
-                        radice.offX = mouse.x - radice.xSlot(k)
-                        radice.offY = mouse.y - iy
+                        radice.offX = mouse.x - r.x
+                        radice.offY = mouse.y - r.y
                     }
                 }
 
@@ -707,9 +836,10 @@ Window {
                     if (!pressed) {
                         var h = riquadroSotto(mouse.x, mouse.y)
                         var x = h >= 0 && dentroX(h, mouse.x, mouse.y)
-                        var t = h >= 0 && !x && mouse.y - radice.ySlot(h) <= 30 && !radice.inAllerta(h, mouse.x, mouse.y)
+                        var t = h >= 0 && !x && mouse.y - radice.rett(h).y <= 30 && !radice.inAllerta(h, mouse.x, mouse.y)
                         if (x !== suX) suX = x
                         if (t !== suTesta) suTesta = t
+                        radice.sotto = h >= 0 ? radice.visuale[h] : ""
                         return
                     }
                     if (nomePremuto === "") return
@@ -740,10 +870,16 @@ Window {
                     radice.annullaTrascinamento()
                     nomePremuto = ""; nomeCliccato = ""
                 }
-                onExited: { suTesta = false; suX = false }
+                onExited: { suTesta = false; suX = false; radice.sotto = "" }
 
                 // rotella: scorre il testo del riquadro sotto il puntatore (su = più vecchie righe)
                 onWheel: (wheel) => {
+                    if ((wheel.modifiers & Qt.ShiftModifier) && radice.ingrandito === "") {
+                        var massimo = Math.max(0, scorr.contentHeight - scorr.height)
+                        scorr.contentY = Math.max(0, Math.min(massimo, scorr.contentY - wheel.angleDelta.y / 120 * 60))
+                        wheel.accepted = true
+                        return
+                    }
                     var nome = radice.ingrandito !== "" ? radice.ingrandito : ""
                     if (nome === "") {
                         var k = riquadroSotto(wheel.x, wheel.y)
@@ -807,10 +943,12 @@ Window {
                     readonly property string colAllerta: liv > 0 ? radice.livelli[liv].colore : "#ffd66b"
 
                     readonly property bool zoom: radice.ingrandito === nome
-                    width: zoom ? griglia.width : radice.tileW
-                    height: zoom ? griglia.height : radice.tileH
-                    x: inTrascinamento ? radice.trasciX : (zoom ? 0 : radice.xSlot(Math.max(0, idx)))
-                    y: inTrascinamento ? radice.trasciY : (zoom ? 0 : radice.ySlot(Math.max(0, idx)))
+                    readonly property var rq: radice.rett(Math.max(0, idx))
+                    width: zoom ? scorr.width : rq.w
+                    height: zoom ? scorr.height : rq.h
+                    x: inTrascinamento ? radice.trasciX : (zoom ? 0 : rq.x)
+                    y: inTrascinamento ? radice.trasciY : (zoom ? 0 : rq.y)
+                    onZoomChanged: if (zoom) scorr.contentY = 0
                     // sollevato: 1 mentre si trascina, torna a 0 dopo il rilascio (resta sopra finché atterra)
                     property real sollevato: inTrascinamento ? 1 : 0
                     Behavior on sollevato { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
@@ -971,30 +1109,32 @@ Window {
                                 anchors.centerIn: parent
                                 spacing: 2
                                 Text {
+                                    id: iconaAllerta
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     text: tile.liv === 4 ? "✖" : "⚠"
                                     color: tile.colAllerta
                                     font.pixelSize: 28
+                                    // il ritmo cresce con il livello; con la riduzione del movimento l'icona resta ferma
+                                    SequentialAnimation on opacity {
+                                        running: allerta.visible && !radice.riduciMovimento
+                                        loops: Animation.Infinite
+                                        NumberAnimation { from: tile.minOp; to: 1.0; duration: tile.periodo / 2; easing.type: Easing.InOutSine }
+                                        NumberAnimation { from: 1.0; to: tile.minOp; duration: tile.periodo / 2; easing.type: Easing.InOutSine }
+                                    }
                                 }
                                 Text {
                                     anchors.horizontalCenter: parent.horizontalCenter
-                                    text: tile.liv === 4 ? radice.t("dead_alert") : radice.tn("wait_min", tile.d.attesa_min || 0)
+                                    text: tile.liv === 4 ? radice.t("dead_alert") : radice.tnTesto("wait_for", tile.d.attesa_testo || "")
                                     color: tile.colAllerta
                                     font.pixelSize: 15
                                     font.bold: true
                                 }
                             }
-                            // il ritmo cresce con il livello: periodo ridotto, opacità minima più bassa
-                            SequentialAnimation on opacity {
-                                running: allerta.visible
-                                loops: Animation.Infinite
-                                NumberAnimation { from: tile.minOp; to: 1.0; duration: tile.periodo / 2; easing.type: Easing.InOutSine }
-                                NumberAnimation { from: 1.0; to: tile.minOp; duration: tile.periodo / 2; easing.type: Easing.InOutSine }
-                            }
                         }
                     }
                 }
             }
+        }
         }
     }
 }

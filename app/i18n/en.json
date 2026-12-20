@@ -52,5 +52,17 @@
   "msg_summary_failed": "«{n}»: summary not verified, /clear not sent",
   "msg_already_pending": "«{n}»: summary already in progress",
   "msg_reset_not_sent": "«{n}»: /clear not sent",
-  "msg_changed_since_confirm": "«{n}»: changed after confirmation, not sent"
+  "msg_changed_since_confirm": "«{n}»: changed after confirmation, not sent",
+  "unit_d": "d",
+  "unit_h": "h",
+  "unit_min": "min",
+  "wait_since": "waiting for",
+  "more_actions": "More actions",
+  "count_one": "{n} session",
+  "confirm_close_one": "Close {n} session?",
+  "confirm_summary_one": "Ask {n} session for a summary, then clear it (/clear)?",
+  "msg_closed_one": "Closed {n} session",
+  "msg_summary_sent_one": "Summary requested from {n} session",
+  "wait_for": "waiting {n}",
+  "scroll_hint": "Shift + wheel: scrolls the wall"
 }

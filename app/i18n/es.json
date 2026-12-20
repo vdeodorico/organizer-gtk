@@ -52,5 +52,17 @@
   "msg_summary_failed": "«{n}»: resumen no verificado, /clear no enviado",
   "msg_already_pending": "«{n}»: resumen ya en curso",
   "msg_reset_not_sent": "«{n}»: /clear no enviado",
-  "msg_changed_since_confirm": "«{n}»: cambió después de la confirmación, no enviado"
+  "msg_changed_since_confirm": "«{n}»: cambió después de la confirmación, no enviado",
+  "unit_d": "d",
+  "unit_h": "h",
+  "unit_min": "min",
+  "wait_since": "esperando desde hace",
+  "more_actions": "Más acciones",
+  "count_one": "{n} sesión",
+  "confirm_close_one": "¿Cerrar {n} sesión?",
+  "confirm_summary_one": "¿Pedir un resumen a {n} sesión y luego limpiarla (/clear)?",
+  "msg_closed_one": "Cerrada {n} sesión",
+  "msg_summary_sent_one": "Resumen pedido a {n} sesión",
+  "wait_for": "esperando {n}",
+  "scroll_hint": "Mayús + rueda: desplaza el muro"
 }

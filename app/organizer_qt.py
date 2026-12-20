@@ -6,6 +6,7 @@ Questo file porta i dati da organizer.py (tmux, database, schede, ordine),
 gestisce l'attesa riconosciuta, il «riassumi e reset» e le traduzioni in i18n/.
 """
 import json
+import math
 import os
 import subprocess
 import sys
@@ -27,13 +28,103 @@ TAB_TUTTE = "Tutte"
 
 
 def livello_sessione(s):
-    """Livello di attenzione di una sessione: 0 nessuno, 1..3 attesa crescente, 4 morta (come nel QML)."""
+    """Livello di attenzione: 0 nessuno, 1..3 attesa crescente (5, 10, 20 minuti), 4 morta.
+    È l'unica regola: badge, riquadri e avvisi la leggono da qui, non la ricalcolano nel QML."""
     if s.get("stato") == "morta":
         return 4
     if s.get("stato") == "attesa" and (s.get("attesa_min") or 0) >= 5:
         m = s["attesa_min"]
         return 3 if m >= 20 else (2 if m >= 10 else 1)
     return 0
+
+
+def formatta_numero(n):
+    """3704 -> '3 704' (spazio come separatore delle migliaia)."""
+    return f"{int(n):,}".replace(",", " ")
+
+
+def formatta_durata(minuti, unita):
+    """Durata compatta: 3704 min -> '2 g 13 h 44 min'. Le unità arrivano dalle traduzioni (unit_d, unit_h, unit_min).
+    I giorni e le ore compaiono solo quando servono; le ore restano se ci sono giorni."""
+    m = max(0, int(minuti))
+    giorni, resto = divmod(m, 1440)
+    ore, min_ = divmod(resto, 60)
+    parti = []
+    if giorni:
+        parti.append(f"{giorni} {unita['d']}")
+    if ore or giorni:
+        parti.append(f"{ore} {unita['h']}")
+    parti.append(f"{min_} {unita['min']}")
+    return " ".join(parti)
+
+
+# ---- plurali: la forma si sceglie nella stessa lingua; se manca, resta la forma di base di quella lingua ----
+def suffisso_plurale(lingua, n):
+    n = abs(int(n))
+    if lingua == "ru":
+        if n % 10 == 1 and n % 100 != 11:
+            return "_one"
+        if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14:
+            return "_few"
+        return ""
+    if lingua == "ar":
+        if n == 2:
+            return "_two"
+        if 3 <= n <= 10:
+            return "_few"
+        return ""
+    if lingua in ("zh", "ja"):
+        return ""
+    return "_one" if n == 1 else ""
+
+
+# ---- riduzione del movimento: variabile d'ambiente, altrimenti l'impostazione del desktop GNOME ----
+def riduci_movimento():
+    forzato = os.environ.get("ORGANIZER_RIDUCI_MOVIMENTO")
+    if forzato in ("0", "1"):
+        return forzato == "1"
+    try:
+        r = subprocess.run(["gsettings", "get", "org.gnome.desktop.interface", "enable-animations"],
+                           capture_output=True, text=True, timeout=2)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return r.returncode == 0 and r.stdout.strip() == "false"
+
+
+# ---- griglia: un solo calcolo dei riquadri, usato per disegno, destinazione del trascinamento, X e avvisi ----
+SPAZIO_RIQUADRI = 8
+ALTEZZA_MINIMA_RIQUADRO = 150   # sotto questa altezza il muro scorre invece di comprimere il testo
+
+
+def layout_righe(n):
+    """Quanti riquadri per riga: 1 -> [1], 2 -> [2], 3 -> [2,1], 5 -> [2,2,1], 7 -> [3,2,2]. Nessuna cella vuota."""
+    if n <= 0:
+        return []
+    if n <= 2:
+        return [n]
+    righe = math.ceil(math.sqrt(n))
+    base, extra = divmod(n, righe)
+    return [base + (1 if i < extra else 0) for i in range(righe)]
+
+
+def geometria(n, larghezza, altezza):
+    """Rettangoli (x, y, w, h) dei riquadri in ordine di visualizzazione.
+    Una riga con un solo riquadro, se ce n'è un'altra, prende tutta la larghezza.
+    «altezza» è il totale della griglia, che può superare la finestra (allora il muro scorre)."""
+    righe = layout_righe(n)
+    if not righe:
+        return {"riquadri": [], "altezza": 0}
+    r = len(righe)
+    h = max(ALTEZZA_MINIMA_RIQUADRO, (altezza - SPAZIO_RIQUADRI * (r - 1)) / r)
+    riquadri, y = [], 0.0
+    for cnt in righe:
+        intera = cnt == 1 and r > 1
+        w = larghezza if intera else (larghezza - SPAZIO_RIQUADRI * (cnt - 1)) / cnt
+        for j in range(cnt):
+            x = 0.0 if intera else j * (w + SPAZIO_RIQUADRI)
+            riquadri.append({"x": x, "y": y, "w": w, "h": h})
+        y += h + SPAZIO_RIQUADRI
+    return {"riquadri": riquadri, "altezza": y - SPAZIO_RIQUADRI}
 
 # attesa riconosciuta: se entro questo tempo non parte un comando, la sessione torna in attesa
 SECONDI_PRIMA_DI_TORNARE_IN_ATTESA = 60
@@ -219,6 +310,24 @@ class Muro(QObject):
     def stringhe(self):
         return {k: self._t(k) for k in self._lingue["en"]}
 
+    @Slot(str, int, result=str)
+    def testoPlurale(self, chiave, n):
+        """Testo con la forma plurale della lingua corrente; se la lingua non ha quella forma, la base della stessa lingua."""
+        dizionario = self._lingue.get(self._lingua, {})
+        suff = suffisso_plurale(self._lingua, n)
+        riga = dizionario.get(chiave + suff) if suff else None
+        if riga is None:
+            riga = dizionario.get(chiave) or self._t(chiave)
+        return riga.replace("{n}", str(n))
+
+    @Slot(int, float, float, result="QVariant")
+    def geometria(self, n, larghezza, altezza):
+        return geometria(n, larghezza, altezza)
+
+    @Property(bool, constant=True)
+    def riduciMovimento(self):
+        return riduci_movimento()
+
     @Property("QVariant", notify=linguaCambiata)
     def lingue(self):
         return [{"code": c, "nome": d.get("_nome", c)} for c, d in self._lingue.items()]
@@ -258,6 +367,7 @@ class Muro(QObject):
         self._ordine_tutte = leggi_ordine()   # l'ordine può cambiare anche fuori da qui
         for s in sessioni:
             self._correggi_attesa(s, adesso)
+            self._arricchisci(s)
         presenti = [s["nome"] for s in sessioni]
         self._registra_sparite(sessioni)
         self._dati = {s["nome"]: s for s in sessioni}
@@ -288,7 +398,7 @@ class Muro(QObject):
             nomi = presenti if g == TAB_TUTTE else [n for n in schede.get(g, []) if n in self._dati]
             livelli = [livello_sessione(self._dati[n]) for n in nomi if n in self._dati]
             attive = [l for l in livelli if l > 0]
-            allerte[g] = {"n": len(attive), "liv": max(attive) if attive else 0}
+            allerte[g] = {"n": len(attive), "liv": max(attive) if attive else 0, "tot": len(nomi)}
         if allerte != self._allerte:
             self._allerte = allerte
             self.allerteCambiate.emit()
@@ -310,6 +420,19 @@ class Muro(QObject):
             else:
                 org.registra_azione("chiusura_esterna", nome, sid, esito="scomparsa senza comando dal muro")
         self._sessioni_viste = correnti
+
+    def _arricchisci(self, s):
+        """Campi di presentazione calcolati qui: livello, durata breve, durata precisa al passaggio del mouse."""
+        s["livello"] = livello_sessione(s)
+        m = s.get("attesa_min") or 0
+        if s.get("stato") == "attesa" and m > 0:
+            u = {"d": self._t("unit_d"), "h": self._t("unit_h"), "min": self._t("unit_min")}
+            s["attesa_testo"] = formatta_durata(m, u)
+            s["attesa_preciso"] = self._t("wait_since") + " " + formatta_durata(m, u) + "  ·  " \
+                + formatta_numero(m) + " " + self._t("unit_min")
+        else:
+            s["attesa_testo"] = ""
+            s["attesa_preciso"] = ""
 
     def _correggi_attesa(self, s, adesso):
         """Riconoscimento dell'attesa: sparisce al clic; se non parte un comando, dopo 60 s torna in attesa a 2 minuti."""
