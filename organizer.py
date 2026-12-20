@@ -26,7 +26,7 @@ PORTA = 8787
 
 # Versione mostrata in tutte le interfacce e dal comando «organizer.py versione».
 # Va aumentata a ogni PR che cambia il comportamento.
-VERSIONE = "0.2.3"
+VERSIONE = "0.2.4"
 DATA_VERSIONE = "2026-12-20"
 
 SCHEMA = """

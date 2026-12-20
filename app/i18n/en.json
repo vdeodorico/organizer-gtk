@@ -64,5 +64,9 @@
   "msg_closed_one": "Closed {n} session",
   "msg_summary_sent_one": "Summary requested from {n} session",
   "wait_for": "waiting {n}",
-  "scroll_hint": "Shift + wheel: scrolls the wall"
+  "scroll_hint": "Shift + wheel: scrolls the wall",
+  "new_session": "+ Session",
+  "new_session_name": "Name (letters, digits, - and _)",
+  "new_session_folder": "Folder inside ~/dev (empty = ~/dev)",
+  "new_session_create": "Create"
 }

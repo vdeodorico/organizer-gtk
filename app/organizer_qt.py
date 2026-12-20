@@ -233,6 +233,7 @@ class Muro(QObject):
         self._lingue = carica_lingue()
         self._lingua = lingua_iniziale(self._lingue)
         self._riconosciuti = {}   # nome -> {ts_ev, quando, ritorno}
+        self._pannello = None     # (nome, PannelloTmux) del terminale nel muro, se aperto
         self._pendenti = {}       # nome -> {fase, sid, ev_id, pane, richiesta, inizio}: solo in memoria
         self._sessioni_viste = {}  # nome -> conversazione, dall'aggiornamento precedente
         self._chiusure_richieste = set()   # sessioni chiuse da questo muro, per distinguere le chiusure esterne
@@ -656,6 +657,59 @@ class Muro(QObject):
             return
         org.tmux("send-keys", "-t", "=" + nome + ":", tasto)
         self.tick()
+
+    @Slot(str, str, result=str)
+    def nuovaSessione(self, nome, cartella):
+        """Crea una sessione Claude dentro ~/dev (come «+ Sessione» della versione GTK).
+        Ritorna il messaggio d'errore, o stringa vuota se è andata."""
+        try:
+            org.nuova_sessione(nome, cartella, esterna=False)
+            self.tick()
+            return ""
+        except (ValueError, subprocess.SubprocessError, OSError) as e:
+            return str(e)
+
+    # ---- pannello terminale dentro il muro (prototipo P1): un solo pannello, quello ingrandito ----
+    @Slot(str, int, int, result=bool)
+    def apriPannello(self, nome, colonne, righe):
+        if nome not in self._dati:
+            return False
+        if self._pannello and self._pannello[0] == nome:
+            self.ridimensionaPannello(nome, colonne, righe)
+            return True
+        self.chiudiPannello()
+        try:
+            from terminale_pty import PannelloTmux
+            self._pannello = (nome, PannelloTmux(org.TMUX_SOCK, nome, max(20, colonne), max(5, righe)))
+            return True
+        except (RuntimeError, OSError, ImportError) as e:
+            print("pannello terminale non disponibile:", e, file=sys.stderr)
+            return False
+
+    @Slot(str, str)
+    def tastoPannello(self, nome, sequenza):
+        if self._pannello and self._pannello[0] == nome:
+            try:
+                self._pannello[1].scrivi(sequenza)
+            except OSError:
+                self.chiudiPannello()
+
+    @Slot(str, result="QVariant")
+    def righePannello(self, nome):
+        if self._pannello and self._pannello[0] == nome:
+            return self._pannello[1].righe()
+        return []
+
+    @Slot(str, int, int)
+    def ridimensionaPannello(self, nome, colonne, righe):
+        if self._pannello and self._pannello[0] == nome:
+            self._pannello[1].ridimensiona(max(20, colonne), max(5, righe))
+
+    @Slot()
+    def chiudiPannello(self):
+        if self._pannello:
+            self._pannello[1].chiudi()
+            self._pannello = None
 
     @Slot(str)
     def apriTerminale(self, nome):

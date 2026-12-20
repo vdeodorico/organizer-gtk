@@ -65,6 +65,58 @@ Window {
         property real offY: 0
         property var selezione: ({})     // nome -> true
         property string ingrandito: ""   // riquadro a tutta finestra ("" = muro)
+        // ---- pannello terminale dentro il muro: attivo solo sul riquadro ingrandito ----
+        property string pannelloNome: ""
+        property bool pannelloAttivo: false
+        property string righeVive: ""
+        property int richiestaFocus: 0
+        TextMetrics { id: metriche; font.family: "monospace"; font.pixelSize: 12; text: "M" }
+        function dimensioniPannello(w, h) {
+            return [Math.max(20, Math.floor((w - 16) / metriche.advanceWidth)),
+                    Math.max(5, Math.floor((h - 86) / metriche.height))]
+        }
+        function cambiaPannello() {
+            if (pannelloNome !== "" && pannelloNome !== ingrandito) {
+                muro.chiudiPannello()
+                pannelloNome = ""; pannelloAttivo = false; righeVive = ""
+            }
+            if (ingrandito !== "" && !pannelloAttivo) {
+                var d = dimensioniPannello(scorr.width, scorr.height)
+                pannelloAttivo = muro.apriPannello(ingrandito, d[0], d[1])
+                pannelloNome = pannelloAttivo ? ingrandito : ""
+                if (pannelloAttivo) richiestaFocus++
+            }
+        }
+        onIngranditoChanged: cambiaPannello()
+        Timer {
+            interval: 60
+            repeat: true
+            running: radice.pannelloAttivo
+            onTriggered: radice.righeVive = muro.righePannello(radice.pannelloNome).join("\n")
+        }
+        // traduce un tasto in ciò che un terminale riceve; "" = tasto non per il terminale (F11, ecc.)
+        function sequenza(ev) {
+            var k = ev.key, m = ev.modifiers
+            if (k === Qt.Key_Return || k === Qt.Key_Enter) return "\r"
+            if (k === Qt.Key_Backspace) return "\x7f"
+            if (k === Qt.Key_Tab) return "\t"
+            if (k === Qt.Key_Backtab) return "\x1b[Z"
+            if (k === Qt.Key_Escape) return "\x1b"
+            if (k === Qt.Key_Left) return "\x1b[D"
+            if (k === Qt.Key_Right) return "\x1b[C"
+            if (k === Qt.Key_Up) return "\x1b[A"
+            if (k === Qt.Key_Down) return "\x1b[B"
+            if (k === Qt.Key_Home) return "\x1b[H"
+            if (k === Qt.Key_End) return "\x1b[F"
+            if (k === Qt.Key_Delete) return "\x1b[3~"
+            if (k === Qt.Key_PageUp) return "\x1b[5~"
+            if (k === Qt.Key_PageDown) return "\x1b[6~"
+            if ((m & Qt.ControlModifier) && !(m & Qt.AltModifier) && k >= Qt.Key_A && k <= Qt.Key_Z)
+                return String.fromCharCode(k - Qt.Key_A + 1)
+            if (!(m & (Qt.ControlModifier | Qt.AltModifier)) && ev.text && ev.text.charCodeAt(0) >= 32)
+                return ev.text
+            return ""
+        }
         focus: true
         Keys.onEscapePressed: {
             if (trascinato !== "") { presa.nomePremuto = ""; annullaTrascinamento() }
@@ -422,8 +474,9 @@ Window {
         }
 
         // azioni secondarie: una riga quando c'è spazio, altrimenti nel menu «Altre azioni»
-        readonly property var azioniElenco: ["tutte", "nessuna", "riassumi", "chiudi", "terminale", "lingua"]
+        readonly property var azioniElenco: ["nuova", "tutte", "nessuna", "riassumi", "chiudi", "terminale", "lingua"]
         function testoAzione(id) {
+            if (id === "nuova") return t("new_session")
             if (id === "tutte") return t("select_all")
             if (id === "nessuna") return t("clear_selection")
             if (id === "riassumi") return tn("summarize", selezionati().length)
@@ -433,12 +486,14 @@ Window {
             return ""
         }
         function attivaAzione(id) {
+            if (id === "nuova") return true
             if (id === "nessuna" || id === "riassumi") return selezionati().length > 0
             if (id === "chiudi") return chiudibili().length > 0
             if (id === "terminale") return destinatario() !== ""
             return true
         }
         function eseguiAzione(id) {
+            if (id === "nuova") { menuAperto = false; apriNuova(); return }
             if (id === "tutte") {
                 var s = {}
                 for (var i = 0; i < muro.nomi.length; i++) s[muro.nomi[i]] = true
@@ -449,6 +504,109 @@ Window {
             else if (id === "terminale") muro.apriTerminale(destinatario())
             else if (id === "lingua") muro.cambiaLingua(muro.lingue[(idxLingua + 1) % muro.lingue.length].code)
             menuAperto = false
+        }
+
+        // ---- nuova sessione (come «+ Sessione» della versione GTK): nome e cartella dentro ~/dev ----
+        property bool dialogoNuova: false
+        property string daMostrare: ""      // sessione appena creata: si mostra ingrandita quando compare nei dati
+        property string erroreNuova: ""
+        function apriNuova() {
+            erroreNuova = ""
+            dialogoNuova = true
+            nomeNuova.text = ""
+            cartellaNuova.text = ""
+            nomeNuova.forceActiveFocus()
+        }
+        function creaNuova() {
+            var n = nomeNuova.text.trim(), c = cartellaNuova.text.trim()
+            var e = muro.nuovaSessione(n, c)
+            if (e !== "") { erroreNuova = e; return }
+            daMostrare = n
+            dialogoNuova = false
+        }
+        Connections {
+            target: muro
+            function onDatiCambiati() {
+                if (radice.daMostrare !== "" && muro.dati[radice.daMostrare]) {
+                    radice.ingrandito = radice.daMostrare
+                    radice.daMostrare = ""
+                }
+            }
+        }
+        Rectangle {
+            id: dialogoNuovaBox
+            visible: radice.dialogoNuova
+            z: 100
+            anchors.fill: parent
+            color: "#b00a0b0d"
+            MouseArea { anchors.fill: parent; onClicked: radice.dialogoNuova = false }
+            Rectangle {
+                anchors.centerIn: parent
+                width: 460
+                height: colonnaNuova.height + 32
+                radius: 12
+                color: "#171a21"
+                border.color: "#2c313b"
+                MouseArea { anchors.fill: parent }
+                Column {
+                    id: colonnaNuova
+                    x: 16; y: 16
+                    width: parent.width - 32
+                    spacing: 8
+                    Text { text: radice.t("new_session_name"); color: "#c9d1dc"; font.pixelSize: 13 }
+                    Rectangle {
+                        width: parent.width
+                        height: 34
+                        radius: 6
+                        color: "#0f1116"
+                        border.color: nomeNuova.activeFocus ? "#8cc4ff" : "#2c313b"
+                        TextInput {
+                            id: nomeNuova
+                            anchors.fill: parent
+                            anchors.margins: 9
+                            color: "#ffffff"
+                            font.pixelSize: 14
+                            clip: true
+                            Text { visible: !parent.text && !parent.activeFocus; text: "es. preventivo-rossi"; color: "#5d6573"; font.pixelSize: 14 }
+                            Keys.onReturnPressed: radice.creaNuova()
+                            Keys.onEscapePressed: radice.dialogoNuova = false
+                        }
+                    }
+                    Text { text: radice.t("new_session_folder"); color: "#c9d1dc"; font.pixelSize: 13 }
+                    Rectangle {
+                        width: parent.width
+                        height: 34
+                        radius: 6
+                        color: "#0f1116"
+                        border.color: cartellaNuova.activeFocus ? "#8cc4ff" : "#2c313b"
+                        TextInput {
+                            id: cartellaNuova
+                            anchors.fill: parent
+                            anchors.margins: 9
+                            color: "#ffffff"
+                            font.pixelSize: 14
+                            clip: true
+                            Text { visible: !parent.text && !parent.activeFocus; text: "es. ADER (vuoto = ~/dev)"; color: "#5d6573"; font.pixelSize: 14 }
+                            Keys.onReturnPressed: radice.creaNuova()
+                            Keys.onEscapePressed: radice.dialogoNuova = false
+                        }
+                    }
+                    Text {
+                        visible: radice.erroreNuova !== ""
+                        text: radice.erroreNuova
+                        color: "#ff8a8a"
+                        font.pixelSize: 12
+                        wrapMode: Text.WordWrap
+                        width: parent.width
+                    }
+                    Row {
+                        anchors.right: parent.right
+                        spacing: 8
+                        Bottone { testo: radice.t("cancel"); onPremuto: radice.dialogoNuova = false }
+                        Bottone { testo: radice.t("new_session_create"); onPremuto: radice.creaNuova() }
+                    }
+                }
+            }
         }
 
         Row {
@@ -922,7 +1080,8 @@ Window {
                     radice.annullaTrascinamento()
                     nomePremuto = ""
                     nomeCliccato = ""
-                    if (radice.destinatario() !== "") testoCampo.forceActiveFocus()
+                    if (radice.pannelloAttivo && radice.ingrandito !== "") radice.richiestaFocus++
+                    else if (radice.destinatario() !== "") testoCampo.forceActiveFocus()
                 }
             }
 
@@ -1048,6 +1207,7 @@ Window {
 
                         // anteprima del terminale: le ultime righe dello schermo
                         Text {
+                            visible: !pannello.attivo
                             anchors.top: testa.bottom
                             anchors.bottom: piedeRiquadro.top
                             anchors.left: parent.left
@@ -1064,6 +1224,54 @@ Window {
                             font.family: "monospace"
                             font.pixelSize: 12
                             wrapMode: Text.NoWrap
+                        }
+
+                        // terminale vero (PTY + tmux): solo sul riquadro ingrandito
+                        Item {
+                            id: pannello
+                            readonly property bool attivo: tile.zoom && radice.pannelloAttivo && radice.pannelloNome === tile.nome
+                            anchors.top: testa.bottom
+                            anchors.bottom: piedeRiquadro.top
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.margins: 8
+                            visible: attivo
+                            clip: true
+                            focus: attivo
+                            onAttivoChanged: if (attivo) forceActiveFocus()
+                            onWidthChanged: if (attivo) { var d = radice.dimensioniPannello(scorr.width, scorr.height); muro.ridimensionaPannello(tile.nome, d[0], d[1]) }
+                            Connections {
+                                target: radice
+                                function onRichiestaFocusChanged() { if (pannello.attivo) pannello.forceActiveFocus() }
+                            }
+                            Text {
+                                anchors.fill: parent
+                                text: radice.righeVive
+                                verticalAlignment: Text.AlignBottom
+                                color: "#c9d1dc"
+                                font.family: "monospace"
+                                font.pixelSize: 12
+                                wrapMode: Text.NoWrap
+                            }
+                            Keys.onPressed: (ev) => {
+                                var s = radice.sequenza(ev)
+                                if (s === "") { ev.accepted = false; return }
+                                muro.tastoPannello(tile.nome, s)
+                                ev.accepted = true
+                            }
+                            // uscita dallo zoom con il mouse: Esc va alla shell
+                            Rectangle {
+                                anchors.top: parent.top
+                                anchors.right: parent.right
+                                anchors.margins: 4
+                                width: lblMuro.width + 16
+                                height: 22
+                                radius: 6
+                                color: "#1f232b"
+                                border.color: "#2c313b"
+                                Text { id: lblMuro; anchors.centerIn: parent; text: "← muro"; color: "#c9d1dc"; font.pixelSize: 12 }
+                                MouseArea { anchors.fill: parent; onClicked: radice.ingrandito = "" }
+                            }
                         }
 
                         // indicatore: quante righe sono scorse via dal fondo

@@ -64,5 +64,9 @@
   "msg_closed_one": "Chiusa {n} sessione",
   "msg_summary_sent_one": "Riassunto richiesto a {n} sessione",
   "wait_for": "attesa {n}",
-  "scroll_hint": "Shift + rotella: scorre il muro"
+  "scroll_hint": "Shift + rotella: scorre il muro",
+  "new_session": "+ Sessione",
+  "new_session_name": "Nome (lettere, cifre, - e _)",
+  "new_session_folder": "Cartella dentro ~/dev (vuoto = ~/dev)",
+  "new_session_create": "Crea"
 }
