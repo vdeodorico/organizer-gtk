@@ -26,7 +26,7 @@ PORTA = 8787
 
 # Versione mostrata in tutte le interfacce e dal comando «organizer.py versione».
 # Va aumentata a ogni PR che cambia il comportamento.
-VERSIONE = "0.2.2"
+VERSIONE = "0.2.3"
 DATA_VERSIONE = "2026-12-20"
 
 SCHEMA = """
@@ -597,6 +597,79 @@ def ripristina_tutte():
     return ripristinati, errori
 
 
+# ---- elenco delle sessioni aperte (P3): sopravvive al riavvio, si riapre sessione per sessione ----
+# Regole: il file cambia solo quando tmux risponde (riavvio, socket sparito o server fermato lo lasciano
+# com'è). Una sessione sparita mentre il server risponde, o chiusa dal muro, esce dall'elenco.
+ELENCO_APERTE_FILE = BASE / "sessioni_aperte.json"
+
+
+def scrivi_atomico(percorso, testo):
+    """Scrive su un file temporaneo nella stessa cartella e poi lo rinomina: niente file a metà."""
+    percorso = Path(percorso)
+    percorso.parent.mkdir(parents=True, exist_ok=True)
+    tmp = percorso.with_name(f"{percorso.name}.{os.getpid()}.tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(testo)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, percorso)
+
+
+def nomi_vivi():
+    """Nomi delle sessioni nel socket, oppure None se tmux non risponde."""
+    r = tmux("list-sessions", "-F", "#{session_name}")
+    if r.returncode != 0:
+        return None
+    return [riga for riga in r.stdout.splitlines() if NOME_RE.match(riga)]
+
+
+def leggi_elenco_aperte():
+    """Le sessioni dell'ultimo salvataggio valido. File mancante o rotto: elenco vuoto, il file non si tocca."""
+    try:
+        dati = json.loads(ELENCO_APERTE_FILE.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return []
+    if not isinstance(dati, dict) or not isinstance(dati.get("sessioni"), list):
+        return []
+    return [d for d in dati["sessioni"] if isinstance(d, dict) and NOME_RE.match(str(d.get("nome", "")))]
+
+
+def _scrivi_elenco(sessioni):
+    testo = json.dumps({"versione": 1, "sessioni": sessioni}, ensure_ascii=False, indent=2)
+    if ELENCO_APERTE_FILE.exists() and ELENCO_APERTE_FILE.read_text(encoding="utf-8") == testo:
+        return False
+    scrivi_atomico(ELENCO_APERTE_FILE, testo)
+    return True
+
+
+def aggiorna_elenco_aperte(con, sessioni):
+    """Chiamata a ogni giro del muro con le sessioni viste da stato_completo.
+    Ritorna True se ha scritto il file; False se tmux non risponde (il file resta com'è)."""
+    vivi = nomi_vivi()
+    if vivi is None:
+        return False
+    per_nome = {d["nome"]: d for d in sessioni if d.get("nome") in vivi}
+    nuovo = []
+    for nome in vivi:
+        d = per_nome.get(nome, {})
+        term = con.execute("SELECT claude_session FROM terminali WHERE nome=?", (nome,)).fetchone()
+        nuovo.append({"nome": nome, "cartella": d.get("cartella") or "",
+                      "claude_session": term["claude_session"] if term else None})
+    return _scrivi_elenco(sorted(nuovo, key=lambda d: d["nome"]))
+
+
+def dimentica_aperta(nome):
+    """Chiusura volontaria dal muro: la sessione esce dall'elenco, così non si riapre da sola."""
+    restanti = [d for d in leggi_elenco_aperte() if d["nome"] != nome]
+    _scrivi_elenco(restanti)
+
+
+def da_riaprire():
+    """Sessioni salvate che oggi non sono vive: da riaprire una per una, mai tutte insieme."""
+    vivi = nomi_vivi() or []          # tmux spento (riavvio): nessuna sessione è viva
+    return [d for d in leggi_elenco_aperte() if d["nome"] not in vivi]
+
+
 def progetti(con):
     """Un progetto per cartella: i suoi terminali (aperti o da ripristinare) e il piano recente."""
     attive = {t["nome"] for t in sessioni_tmux()}
@@ -714,6 +787,7 @@ def chiudi_sessione(nome):
     if nome not in {t["nome"] for t in sessioni_tmux()}:
         raise ValueError("sessione non trovata")
     tmux("kill-session", "-t", nome)
+    dimentica_aperta(nome)
 
 
 TASTI_SPECIALI = {"Enter", "BSpace", "Up", "Down", "Left", "Right", "Tab", "Escape", "Home", "End",

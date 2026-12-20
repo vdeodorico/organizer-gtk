@@ -8,6 +8,7 @@ gestisce l'attesa riconosciuta, il «riassumi e reset» e le traduzioni in i18n/
 import json
 import math
 import os
+import sqlite3
 import subprocess
 import sys
 import time
@@ -292,7 +293,7 @@ class Muro(QObject):
         try:
             dati = json.loads(testo_json)
             if isinstance(dati, dict):
-                STATO_FILE.write_text(json.dumps(dati, ensure_ascii=False, indent=2), encoding="utf-8")
+                org.scrivi_atomico(STATO_FILE, json.dumps(dati, ensure_ascii=False, indent=2))
                 self._stato_iniziale = dati
         except (OSError, json.JSONDecodeError):
             pass
@@ -369,6 +370,10 @@ class Muro(QObject):
             self._correggi_attesa(s, adesso)
             self._arricchisci(s)
         presenti = [s["nome"] for s in sessioni]
+        try:
+            org.aggiorna_elenco_aperte(self._con, sessioni)   # P3: elenco per la riapertura dopo riavvio
+        except (OSError, sqlite3.Error) as e:
+            print("elenco sessioni non salvato:", e, file=sys.stderr)
         self._registra_sparite(sessioni)
         self._dati = {s["nome"]: s for s in sessioni}
         self.datiCambiati.emit()
@@ -694,6 +699,7 @@ class Muro(QObject):
             org.registra_azione("chiusura_richiesta", nome, self._dati[nome].get("sessione"), "si", "inviato")
             self._chiusure_richieste.add(nome)
             org.tmux("kill-session", "-t", "=" + nome)
+            org.dimentica_aperta(nome)   # chiusura volontaria: non si riapre da sola
             self._riconosciuti.pop(nome, None)
         self._avvisa("msg_closed", n=len(nomi))
         self.tick()
