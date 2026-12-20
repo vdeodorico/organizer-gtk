@@ -1,43 +1,57 @@
-# Piano di miglioramento – Muro Organizer (Qt)
+# Organizer per Linux · piano operativo per Claude Code
 
-Stato al 18/12/2026. Sincronizzato su GitHub: `vdeodorico/organizer-gtk`, `main` = `00d3368`.
+20 dicembre 2026 · base esaminata `8dd90a5` · **lavoro da implementare e verificare**
 
-## 1. Da chiudere subito (bug o incoerenze)
+L’obiettivo è gestire più sessioni Claude Code in una sola finestra nativa, scrivere nel terminale giusto al primo clic e ritrovare il lavoro dopo una riapertura. Mantenere Qt Quick e tmux come base. Lasciare fuori la pagina web.
 
-- **Plurale «1 sessioni»**: `confirm_close`, `confirm_summary`, `msg_closed`, `msg_summary_sent` in tutte le 11 lingue. Serve una variante al singolare (`*_one`) scelta da `tn()` quando n = 1. Non ancora applicato.
-- **Gruppo «Prova» vecchio**: contiene t01–t10, già chiuse. Decisione tua: toglierlo con la X (conferma già pronta) o lasciarlo.
-- **Scheda-Gestionale nascosta**: è in tmux ma non compare sul muro. Causa da cercare (filtro in `leggi_schede`/`stato_completo`).
-- **Chiusura inspiegata**: t04 è sparita con il messaggio «Chiuse 1 sessioni» senza un tuo comando. Da capire se è una chiusura esterna.
+## Da dove partire
 
-## 2. Verifiche rimaste
+1. Parti dall’ultimo main. Leggi il README, le istruzioni del progetto e questo piano. Apri una PR per ciascuna fase, iniziando da P0. Registra nella PR le prove eseguite e i limiti rimasti.
+2. Crea un ambiente di prova con socket tmux univoco, HOME temporanea, database, configurazione, cronologia e file JSON separati. Verifica che anche gli script figli usino il socket di prova. Interrompi il test se il socket coincide con quello reale.
+3. Riproduci la situazione di riferimento a **1100 × 700** con tre terminali, uno in attesa, due gruppi e una riga di output lunga. Oggi resta vuoto un quarto del muro, il testo si tronca e la barra compete con le schede. Registra un prima e un dopo con dati fittizi.
+4. Vietato usare sessioni personali per le prove, pubblicare schermate reali o copiare cronologie, percorsi privati, DB e configurazioni locali nel repository.
 
-- Cursore a mano sopra la X delle tile (modifica fatta, non vista a schermo).
-- Ripristino dello zoom con input reale (ora testato solo la posizione e la dimensione).
-- Avvio automatico: `~/.config/autostart/organizer-muro.desktop` non ancora provato con un vero riavvio. Le sessioni tmux non sopravvivono al riavvio: il muro ripristina solo il layout.
-- Sessione BASIC in «attesa» da più di 1270 minuti: va controllata a mano.
+## P0 · Destinazioni e azioni irreversibili
 
-## 3. Test
+**Rischio osservato.** Durante una prova è arrivata una richiesta di riassunto a una sessione reale. L’interfaccia ha segnalato l’invio di /clear. Il motivo di attivazione resta da individuare. Una chiusura inattesa segnalata va indagata separatamente.
 
-- Aggiungere ai test: X di gruppo (dialogo e annullamento), ripristino dello stato da file, file di stato isolato.
-- Tenere i file di stato e di storico separati per ogni run (già fatto in `test_nuovo` e `test_storico`).
+- [ ] In `organizer.py`, sostituire la ricerca dell’ultimo evento per sola cartella in `stato_completo` con l’identità della conversazione associata al terminale. Gestire la mancanza di associazione come stato sconosciuto. Il filtro dei nomi `scheda-*` è esplicito in `sessioni_tmux`. Verificare che escluda soltanto i contenitori interni.
+- [ ] Separare focus di scrittura, selezione multipla e trascinamento. Cambiando gruppo eliminare bersagli invisibili. Il dialogo deve elencare i destinatari, avere Annulla come scelta predefinita e bloccare i clic sottostanti. Ricontrollare ID di sessione e pannello tmux alla conferma.
+- [ ] In `app/organizer_qt.py`, legare ogni richiesta di riassunto a conversazione, pannello e turno specifici. Consentire il reset solo dopo conferma esplicita, completamento riuscito del turno corrispondente e salvataggio locale del riassunto consultabile. Se manca una prova affidabile, fermarsi prima di /clear. Bloccare shell, processi sconosciuti, errori, timeout e richieste in attesa. Mai ripetere azioni pendenti al riavvio.
+- [ ] Registrare localmente data, azione, ID, conferma ed esito, senza testo dei comandi. Distinguere chiusura esterna da chiusura richiesta. La X sul gruppo conserva le sessioni in Tutte. La X sul terminale chiude soltanto quel terminale dopo conferma.
 
-## 4. Touch screen (non pronto)
+**Prova di uscita** — Due sessioni nella stessa cartella, nomi con prefisso comune e una terza ricreata con lo stesso nome. Provare Stop fuori ordine, doppio clic, annullamento, cambio gruppo e riavvio nel mezzo. Zero invii indesiderati. Un solo reset nella prova positiva, verificato sul destinatario isolato.
 
-- Multi-selezione con Ctrl+clic: serve un equivalente touch (pressione lunga o modalità selezione).
-- Scroll: solo rotella, manca lo scorrimento a dito sul testo delle tile.
-- Campo di scrittura: serve una tastiera a schermo, oggi non configurata.
-- Dimensioni: X ~15 px e pulsanti 30–36 px, sotto i 44 px delle linee guida. Da portare a 44 px.
-- Nessun hardware touch qui: il test va fatto su uno schermo touch reale.
+## P1 · Terminale interattivo e velocità
 
-## 5. Traduzioni
+- [ ] Oggi `app/Muro.qml` mostra anteprime e usa `testoCampo`. Prototipare un terminale nativo integrabile con Qt, collegato a tmux tramite PTY. Valutare licenza, dipendenze, supporto Wayland/X11 e memoria prima di scegliere il componente. Mantenere le anteprime leggere per i pannelli inattivi se necessario.
+- [ ] Un clic nel corpo porta il cursore lì e consente di digitare subito. Mostrare il focus anche con un contorno. Doppio clic alterna muro e zoom mantenendo focus e testo. Trascinamento solo dall’intestazione. Nessun campo separato obbligatorio. Su/Giù usano la cronologia della sessione corrente. Evitare di scrivere nuovi comandi in una cronologia globale in chiaro.
+- [ ] Togliere le attese bloccanti da 150 ms e le catture sincrone dal thread grafico. Conservare l’ordine dei tasti. Aggiornare solo i riquadri cambiati. Ridimensionare il terminale quando cambia lo spazio, mantenere accessibili righe lunghe e scrollback. La rotella agisce sul pannello sotto il puntatore. Nuovo output non deve spostare chi legge righe precedenti.
+- [ ] Verificare Invio, backspace, accenti, incolla, frecce, Esc, Ctrl+C, selezione testo, ritorno al fondo e passaggio rapido fra due pannelli. Provare sia shell sia Claude Code in una sessione dedicata.
 
-- Revisione da parte di madrelingua per le 11 lingue, in particolare le frasi con il conteggio.
-- Il `README` del repo pubblico non è allineato alla copia di lavoro: da decidere se riallinearlo.
+**Prova di uscita** — Clic e digitazione di `dir` direttamente nel muro e in zoom. Verificare l’output nella finestra e nel pannello tmux corretto. Ripetere 30 cambi di focus senza perdita, duplicazione o invio incrociato. Con 3, 10, 20 e 50 sessioni misurare latenza tasto–eco mediana e p95, CPU e memoria a riposo e sotto carico. Obiettivo iniziale p95 sotto 50 ms su shell locale con 10 pannelli. Pubblicare le misure effettive.
 
-## 6. Ordine proposto
+## P2 · Griglia, comandi e avvisi
 
-1. Plurali (sezione 1).
-2. Scheda-Gestionale nascosta e chiusura inspiegata: prima di qualsiasi altra modifica.
-3. Verifiche di sezione 2 su schermo reale.
-4. Test di sezione 3.
-5. Touch (sezione 4) solo dopo un tuo sì su priorità e hardware.
+- [ ] Usare un solo calcolo dei rettangoli per disegno, destinazione del trascinamento, X e avvisi. Con tre terminali provare due sopra e uno a tutta larghezza sotto. Con cinque e sette distribuire le righe senza buchi. Consentire scorrimento del muro quando non resta spazio leggibile.
+- [ ] Durante il trascinamento mostrare la scheda sotto il puntatore, uno spazio grigio numerato e lo spostamento animato delle altre. Contenuti leggibili. Esc annulla. Verificare anche la riga incompleta, il cambio gruppo e il salvataggio dell’ordine in Tutte e nei gruppi.
+- [ ] Schede in alto scorrevoli con nome, contatore e X distinta dalla presa. Cursore a mano sulla X. Spostare azioni secondarie in un menu quando manca spazio. Conservare accessibili zoom, F11, chiusura e lingua. Controllare che il bordo inferiore resti visibile.
+- [ ] Formattare 3 704 minuti come **2 g 13 h 44 min** in italiano. Aggiungere durata precisa al passaggio del mouse. Usare una regola comune per badge e riquadro. Provare soglie 5, 10, 20 minuti e ritorno dopo riconoscimento senza comando. Pulsare solo l’icona, rispettare la riduzione del movimento. Un clic riconosce e porta il focus al terminale.
+- [ ] Correggere plurali e testi lunghi nelle 11 lingue. Verificare RTL e font. Per touch prevedere bersagli da 44 px, selezione senza Ctrl, scorrimento a dito e tastiera virtuale. Dichiarare il supporto touch solo dopo una prova su hardware.
+
+**Prova di uscita** — Schermate a 1100 × 700, 1366 × 768 e 1920 × 1080 al 100% e 125%. Video breve di trascinamento fra righe con annullamento, rilascio, riapertura e ordine conservato. Nessun comando coperto, nessun clic sulla X interpretato come trascinamento.
+
+## P3 · Riapertura e riavvio del PC
+
+- [ ] Alla riapertura riconnettere le sessioni vive senza duplicati. Salvare atomicamente gruppo, ordine, titoli, zoom, posizione di lettura e geometria. Se manca il monitor precedente riportare la finestra su quello disponibile.
+- [ ] Dopo il riavvio di Linux tmux perde i processi. Conservare un elenco delle sole sessioni aperte all’ultimo salvataggio valido. Distinguere chiusura volontaria, arresto del sistema e socket temporaneamente indisponibile. Evitare che la prima lettura vuota cancelli l’elenco. Non richiamare indiscriminatamente `ripristina_tutte`.
+- [ ] Ricreare le shell nella cartella salvata. Riprendere Claude con l’ID verificato della conversazione dove disponibile. Segnalare le sessioni irrecuperabili con possibilità di riprovare. Mai rieseguire l’ultimo comando. Documentare avvio al login, disattivazione e limiti per processi in corso o dati non salvati.
+
+**Prova di uscita** — Riaprire due volte con tmux vivo, poi simulare perdita del solo server di prova. Verificare sessione chiusa intenzionalmente, cartella mancante e ripristino parziale. Infine provare un riavvio reale in VM. Registrare separatamente i tre risultati.
+
+## Consegna di ogni fase
+
+- [ ] Test ripetibili inclusi nel repository, comandi di esecuzione, dipendenze e risultati.
+- [ ] Prova nella finestra Linux con mouse e tastiera, oltre ai test automatici. Indicare il tipo di input usato e cosa resta da verificare.
+- [ ] README e traduzioni aggiornati per le funzioni cambiate. Revisione del diff pubblico per escludere dati personali.
+- [ ] Segnare come completate solo le voci dimostrate. Riportare regressioni e passi per riprodurle.

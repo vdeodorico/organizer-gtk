@@ -65,3 +65,7 @@ I testi sono in `app/i18n/*.json`, uno per lingua. Per aggiungere o correggere u
 
 - `organizer.py` gestisce tmux, il database SQLite, le schede e l'ordine dei riquadri; entrambe le app lo usano.
 - I dati personali (database, file dei token, schede) non sono nel repo: vengono creati in locale.
+
+## Piano di sviluppo
+
+[Priorità, prove e criteri di accettazione per il muro Qt](docs/PIANO_MIGLIORAMENTO.md). Iniziare dalla sicurezza delle operazioni sulle sessioni (P0).
