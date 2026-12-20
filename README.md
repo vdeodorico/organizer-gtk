@@ -29,6 +29,16 @@ Il comando viene **digitato nel terminale** della sessione, come se lo scrivessi
 
 Usalo solo su sessioni che conosci.
 
+Ogni richiesta è legata alla **conversazione** del terminale (non alla cartella) e al suo pannello. Il `/clear` parte solo se:
+
+- la conversazione e il pannello sono gli stessi di quando hai chiesto il riassunto;
+- la conversazione ha concluso un turno dopo la richiesta;
+- la trascrizione mostra la risposta a quella richiesta, e il riassunto è salvato in `riassunti/`.
+
+Una sessione senza conversazione associata compare come «sconosciuto» e non riceve nulla. Le sessioni avviate prima dell'installazione degli hook risultano così finché non le riavvii.
+
+Ogni azione sulle sessioni (riassunto, reset, chiusura, chiusura esterna) finisce in `azioni.jsonl`: data, sessione, conversazione, conferma ed esito. Il testo dei comandi non viene registrato.
+
 ## Requisiti
 
 ### Comuni
@@ -62,6 +72,8 @@ I testi sono in `app/i18n/*.json`, uno per lingua. Per aggiungere o correggere u
 - La versione GTK non ha il riassunto e l'attesa riconosciuta.
 
 ## Note
+- Variabili utili per le prove: `ORGANIZER_HOME` (cartella dei dati) e `ORGANIZER_SOCK` (socket tmux). Il socket predefinito è `organizer`.
+- Prove automatiche: `python3 -m unittest discover -s tests -v` (richiede tmux e PySide6; usa un socket e una cartella dati temporanei).
 
 - `organizer.py` gestisce tmux, il database SQLite, le schede e l'ordine dei riquadri; entrambe le app lo usano.
 - I dati personali (database, file dei token, schede) non sono nel repo: vengono creati in locale.

@@ -46,5 +46,10 @@
   "confirm": "Conferma",
   "write_to": "Scrivi a {n} e premi Invio",
   "write_pick": "Seleziona una sessione per scrivere",
-  "write_to_short": "→ {n}"
+  "write_to_short": "→ {n}",
+  "state_unknown": "sconosciuto",
+  "msg_unknown_session": "«{n}»: conversazione non riconosciuta, non inviato",
+  "msg_summary_failed": "«{n}»: riassunto non verificato, /clear non inviato",
+  "msg_already_pending": "«{n}»: riassunto già in corso",
+  "msg_reset_not_sent": "«{n}»: /clear non inviato"
 }

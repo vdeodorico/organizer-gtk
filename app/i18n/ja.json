@@ -46,5 +46,10 @@
   "confirm": "確定",
   "write_to": "{n} に入力して Enter",
   "write_pick": "入力するセッションを1つ選んでください",
-  "write_to_short": "→ {n}"
+  "write_to_short": "→ {n}",
+  "state_unknown": "不明",
+  "msg_unknown_session": "«{n}»: 会話を特定できないため、送信しませんでした",
+  "msg_summary_failed": "«{n}»: 要約を確認できないため /clear は送信しませんでした",
+  "msg_already_pending": "«{n}»: 要約はすでに進行中です",
+  "msg_reset_not_sent": "«{n}»: /clear は送信しませんでした"
 }

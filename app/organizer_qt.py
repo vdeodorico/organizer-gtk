@@ -40,6 +40,8 @@ SECONDI_PRIMA_DI_TORNARE_IN_ATTESA = 60
 MINUTI_DI_RIPARTENZA = 2
 # «riassumi e reset»: se Claude non finisce il riassunto entro questo tempo, si annulla
 SECONDI_TIMEOUT_RESET = 900
+# dopo il Stop, la trascrizione può arrivare con un attimo di ritardo: si riprova per questo tempo
+SECONDI_ATTESA_TRASCRIZIONE = 20
 # shell semplici: lì non si digita nulla, non sono sessioni Claude
 SHELL = {"bash", "zsh", "sh", "fish", "dash", "ksh", ""}
 
@@ -139,7 +141,9 @@ class Muro(QObject):
         self._lingue = carica_lingue()
         self._lingua = lingua_iniziale(self._lingue)
         self._riconosciuti = {}   # nome -> {ts_ev, quando, ritorno}
-        self._pendenti = {}       # nome -> {fase, ts_ev, inizio}
+        self._pendenti = {}       # nome -> {fase, sid, ev_id, pane, richiesta, inizio}: solo in memoria
+        self._sessioni_viste = {}  # nome -> conversazione, dall'aggiornamento precedente
+        self._chiusure_richieste = set()   # sessioni chiuse da questo muro, per distinguere le chiusure esterne
         self._avviso = ""
         self._timer = QTimer(self)
         self._timer.timeout.connect(self.tick)
@@ -251,6 +255,7 @@ class Muro(QObject):
         for s in sessioni:
             self._correggi_attesa(s, adesso)
         presenti = [s["nome"] for s in sessioni]
+        self._registra_sparite(sessioni)
         self._dati = {s["nome"]: s for s in sessioni}
         self.datiCambiati.emit()
         self._controlla_pendenti(adesso)
@@ -290,6 +295,18 @@ class Muro(QObject):
             self.membriCambiati.emit()
         self.pendentiCambiati.emit()
 
+    def _registra_sparite(self, sessioni):
+        """Una sessione scomparsa senza un comando da questo muro è una chiusura esterna: va registrata."""
+        correnti = {s["nome"]: s.get("sessione") for s in sessioni}
+        for nome, sid in self._sessioni_viste.items():
+            if nome in correnti:
+                continue
+            if nome in self._chiusure_richieste:
+                self._chiusure_richieste.discard(nome)     # già registrata alla richiesta
+            else:
+                org.registra_azione("chiusura_esterna", nome, sid, esito="scomparsa senza comando dal muro")
+        self._sessioni_viste = correnti
+
     def _correggi_attesa(self, s, adesso):
         """Riconoscimento dell'attesa: sparisce al clic; se non parte un comando, dopo 60 s torna in attesa a 2 minuti."""
         r = self._riconosciuti.get(s["nome"])
@@ -320,48 +337,103 @@ class Muro(QObject):
         org.tmux("send-keys", "-t", "=" + nome + ":", "Enter")
         return True
 
+    def _pane(self, nome):
+        r = org.tmux("display-message", "-p", "-t", "=" + nome + ":", "#{pane_id}")
+        return r.stdout.strip() if r.returncode == 0 else ""
+
+    def _annulla(self, nome, p, esito, avviso=None):
+        del self._pendenti[nome]
+        org.registra_azione("reset_annullato", nome, p["sid"], conferma="si", esito=esito)
+        if avviso:
+            self._avvisa(avviso, n=nome)
+
+    def _riassunto_pronto(self, p):
+        """Testo del riassunto richiesto, o "" se non si può dimostrare (nessuna trascrizione, altro turno)."""
+        return org.riassunto_del_turno(org.trascrizione_di(p["sid"]), p["richiesta"])
+
     def _controlla_pendenti(self, adesso):
         for nome in list(self._pendenti):
             p = self._pendenti[nome]
             s = self._dati.get(nome)
             if s is None:
-                del self._pendenti[nome]
+                self._annulla(nome, p, "sessione chiusa prima del reset")
                 continue
             if adesso - p["inizio"] > SECONDI_TIMEOUT_RESET:
-                del self._pendenti[nome]
-                self._avvisa("msg_timeout", n=nome)
+                self._annulla(nome, p, "timeout", avviso="msg_timeout")
                 continue
-            # il riassunto è finito quando la sessione torna «finita» dopo il nostro invio
-            if p["fase"] == "riassunto" and s["stato"] == "finita" and s["ultimo_evento"] != p["ts_ev"]:
-                del self._pendenti[nome]
-                if self._invia(nome, "/clear"):
-                    self._avvisa("msg_reset_sent", n=nome)
+            # la conversazione e il pannello devono essere gli stessi di quando abbiamo chiesto il riassunto
+            if s.get("sessione") != p["sid"] or self._pane(nome) != p["pane"]:
+                self._annulla(nome, p, "conversazione o pannello cambiati")
+                continue
+            # il turno è finito solo se c'è un Stop della stessa conversazione dopo la nostra richiesta
+            if s["stato"] != "finita" or not s.get("evento_id") or s["evento_id"] <= p["ev_id"]:
+                continue
+            p.setdefault("fine_visto", adesso)
+            testo = self._riassunto_pronto(p)
+            if not testo:
+                if adesso - p["fine_visto"] < SECONDI_ATTESA_TRASCRIZIONE:
+                    continue
+                self._annulla(nome, p, "riassunto non verificato, /clear non inviato", avviso="msg_summary_failed")
+                continue
+            del self._pendenti[nome]
+            self._completa_reset(nome, p, testo)
+
+    def _completa_reset(self, nome, p, testo):
+        """Salva il riassunto, poi manda /clear. Se il salvataggio fallisce, nessun /clear."""
+        try:
+            percorso = org.salva_riassunto(nome, p["sid"], testo)
+        except OSError as e:
+            print("riassunto non salvato:", e, file=sys.stderr)
+            org.registra_azione("reset_non_inviato", nome, p["sid"], conferma="si", esito="riassunto non salvato")
+            self._avvisa("msg_summary_failed", n=nome)
+            return
+        if self._invia(nome, "/clear"):
+            org.registra_azione("reset_inviato", nome, p["sid"], conferma="si", esito=f"riassunto in {percorso.name}")
+            self._avvisa("msg_reset_sent", n=nome)
+        else:
+            org.registra_azione("reset_non_inviato", nome, p["sid"], conferma="si", esito="shell o pannello non pronto")
+            self._avvisa("msg_reset_not_sent", n=nome)
 
     @Slot(str)
     def riassumiEReset(self, nomi_csv):
-        """Chiede a ogni sessione selezionata un riassunto, poi manda /clear quando ha finito."""
+        """Chiede a ogni sessione selezionata un riassunto; il /clear arriva solo dopo, verificato."""
         scelti = [n for n in nomi_csv.split(",") if n and n in self._dati]
         if not scelti:
             self._avvisa("msg_none_selected")
             return
-        inviati, saltati, in_attesa = [], [], []
+        inviati, saltati, in_attesa, sconosciute, gia = [], [], [], [], []
         for nome in scelti:
-            # una sessione in attesa aspetta una risposta: il testo verrebbe preso come risposta
-            if self._dati[nome]["stato"] == "attesa":
-                in_attesa.append(nome)
+            s = self._dati[nome]
+            # conversazione non associata al terminale: non si sa a chi si scrive
+            if s["stato"] == "sconosciuto" or not s.get("sessione"):
+                sconosciute.append(nome)
+                org.registra_azione("riassunto_non_inviato", nome, None, "si", "conversazione non riconosciuta")
                 continue
-            if self._invia(nome, self._t("prompt_riassunto")):
-                self._pendenti[nome] = {"fase": "riassunto", "ts_ev": self._dati[nome]["ultimo_evento"],
-                                        "inizio": time.time()}
+            if nome in self._pendenti:
+                gia.append(nome)
+                continue
+            # una sessione in attesa aspetta una risposta: il testo verrebbe preso come risposta
+            if s["stato"] == "attesa":
+                in_attesa.append(nome)
+                org.registra_azione("riassunto_non_inviato", nome, s["sessione"], "si", "in attesa di risposta")
+                continue
+            pane = self._pane(nome)
+            richiesta = self._t("prompt_riassunto")
+            if pane and self._invia(nome, richiesta):
+                self._pendenti[nome] = {"fase": "riassunto", "sid": s["sessione"], "ev_id": s.get("evento_id") or 0,
+                                        "pane": pane, "richiesta": richiesta, "inizio": time.time()}
+                org.registra_azione("riassunto_richiesto", nome, s["sessione"], "si", "inviato")
                 inviati.append(nome)
             else:
                 saltati.append(nome)
+                org.registra_azione("riassunto_non_inviato", nome, s["sessione"], "si", "shell o pannello non pronto")
         if inviati:
             self._avvisa("msg_summary_sent", n=len(inviati))
-        for gruppo, chiave in ((in_attesa, "msg_in_attesa"), (saltati, "msg_skipped")):
+        for gruppo, chiave in ((in_attesa, "msg_in_attesa"), (saltati, "msg_skipped"),
+                               (sconosciute, "msg_unknown_session"), (gia, "msg_already_pending")):
             for nome in gruppo:
                 self._avviso = self._avviso + "  " + self._t(chiave, n=nome)
-        if in_attesa or saltati:
+        if in_attesa or saltati or sconosciute or gia:
             self.avvisoCambiato.emit()
         self.tick()
 
@@ -471,9 +543,10 @@ class Muro(QObject):
             self._avvisa("msg_none_selected")
             return
         for nome in nomi:
+            org.registra_azione("chiusura_richiesta", nome, self._dati[nome].get("sessione"), "si", "inviato")
+            self._chiusure_richieste.add(nome)
             org.tmux("kill-session", "-t", "=" + nome)
             self._riconosciuti.pop(nome, None)
-            self._pendenti.pop(nome, None)
         self._avvisa("msg_closed", n=len(nomi))
         self.tick()
 

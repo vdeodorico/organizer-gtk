@@ -46,5 +46,10 @@
   "confirm": "पुष्टि करें",
   "write_to": "{n} में लिखें और Enter दबाएँ",
   "write_pick": "लिखने के लिए एक सत्र चुनें",
-  "write_to_short": "→ {n}"
+  "write_to_short": "→ {n}",
+  "state_unknown": "अज्ञात",
+  "msg_unknown_session": "«{n}»: बातचीत पहचानी नहीं गई, कुछ नहीं भेजा गया",
+  "msg_summary_failed": "«{n}»: सारांश सत्यापित नहीं, /clear नहीं भेजा गया",
+  "msg_already_pending": "«{n}»: सारांश पहले से चल रहा है",
+  "msg_reset_not_sent": "«{n}»: /clear नहीं भेजा गया"
 }
