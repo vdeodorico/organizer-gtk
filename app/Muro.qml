@@ -143,9 +143,11 @@ Window {
             if (s[n]) delete s[n]; else s[n] = true
             selezione = s
         }
+        // solo le sessioni visibili nel gruppo corrente: quelle di altri gruppi non sono bersagli
+        function visibile(n) { return muro.nomi.indexOf(n) >= 0 && !!muro.dati[n] }
         function selezionati() {
             var r = []
-            for (var k in selezione) if (selezione[k] && muro.dati[k]) r.push(k)
+            for (var k in selezione) if (selezione[k] && visibile(k)) r.push(k)
             return r
         }
         // ---- destinatario, azioni e conferma ----
@@ -180,9 +182,18 @@ Window {
             posStorico = -1
         }
         function destinatario() {
-            if (ingrandito !== "" && muro.dati[ingrandito]) return ingrandito
-            if (bersaglio !== "" && muro.dati[bersaglio]) return bersaglio
+            if (ingrandito !== "" && visibile(ingrandito)) return ingrandito
+            if (bersaglio !== "" && visibile(bersaglio)) return bersaglio
             return ""
+        }
+        // fotografia di conversazione e pannello delle sessioni mostrate nel dialogo di conferma
+        function verifiche(nomi) {
+            var v = {}
+            for (var i = 0; i < nomi.length; i++) {
+                var d = muro.dati[nomi[i]]
+                if (d) v[nomi[i]] = { sid: d.sessione || "", pannello: d.pannello || "" }
+            }
+            return JSON.stringify(v)
         }
         // chiudere e riassumere: prima la selezione, senza selezione la sessione destinataria
         function chiudibili() {
@@ -193,11 +204,13 @@ Window {
         // riassunto e chiusura passano sempre da una finestra di conferma
         property string azione: ""      // "riassumi" | "chiudi" | ""
         property var nomiAzione: []
+        property string verificheAzione: ""   // conversazione e pannello mostrati nel dialogo
         function chiedi(a) {
             var nomi = a === "riassumi" ? (selezionati().length ? selezionati() : (destinatario() ? [destinatario()] : [])) : chiudibili()
             if (nomi.length === 0) return
             azione = a
             nomiAzione = nomi
+            verificheAzione = verifiche(nomi)
         }
         // X sulla scheda: chiude solo quella, con la stessa conferma
         function chiediChiudi(nome) {
@@ -211,15 +224,17 @@ Window {
             azione = "gruppo"
             nomiAzione = [nome]
         }
-        function annulla() { azione = ""; nomiAzione = []; if (destinatario() !== "") testoCampo.forceActiveFocus() }
+        // «Annulla» è la scelta predefinita: Invio e Esc annullano, mai inviano
+        function annulla() { azione = ""; nomiAzione = []; verificheAzione = ""; if (destinatario() !== "") testoCampo.forceActiveFocus() }
         function conferma() {
             var nomi = nomiAzione.slice()
             var a = azione
+            var v = verificheAzione
             annulla()
-            if (a === "riassumi") muro.riassumiEReset(nomi.join(","))
+            if (a === "riassumi") muro.riassumiEReset(nomi.join(","), v)
             if (a === "chiudi") {
                 if (nomi.indexOf(ingrandito) >= 0) ingrandito = ""
-                muro.chiudi(nomi.join(","))
+                muro.chiudi(nomi.join(","), v)
             }
             if (a === "gruppo") muro.eliminaScheda(nomi[0])
             selezione = ({})
@@ -329,7 +344,7 @@ Window {
                         id: ma
                         anchors.fill: parent
                         hoverEnabled: true
-                        onClicked: { radice.ingrandito = ""; radice.selezione = ({}); muro.scegli(scheda.modelData) }
+                        onClicked: { radice.ingrandito = ""; radice.selezione = ({}); radice.bersaglio = ""; muro.scegli(scheda.modelData) }
                     }
                     // X: solo sui gruppi, non su «Tutte»
                     Text {
@@ -502,6 +517,8 @@ Window {
             focus: visible
             onVisibleChanged: if (visible) forceActiveFocus()
             Keys.onEscapePressed: radice.annulla()
+            Keys.onReturnPressed: radice.annulla()
+            Keys.onEnterPressed: radice.annulla()
             MouseArea { anchors.fill: parent }   // i clic non passano sotto
             Rectangle {
                 anchors.centerIn: parent
@@ -757,9 +774,13 @@ Window {
                             radice.bersaglio = nomeCliccato
                         } else if (Math.hypot(mouse.x - premX, mouse.y - premY) < 6) {
                             // clic: questa sessione diventa destinataria e unica selezionata; Ctrl+clic aggiunge o toglie
-                            if (mouse.modifiers & Qt.ControlModifier) radice.alterna(nomeCliccato)
-                            else { var u = {}; u[nomeCliccato] = true; radice.selezione = u }
-                            radice.bersaglio = nomeCliccato
+                            if (mouse.modifiers & Qt.ControlModifier) {
+                                // Ctrl+clic: solo selezione multipla, il destinatario della scrittura non cambia
+                                radice.alterna(nomeCliccato)
+                            } else {
+                                var u = {}; u[nomeCliccato] = true; radice.selezione = u
+                                radice.bersaglio = nomeCliccato
+                            }
                         }
                     }
                     radice.annullaTrascinamento()

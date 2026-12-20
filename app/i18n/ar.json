@@ -51,5 +51,6 @@
   "msg_unknown_session": "«{n}»: لم يُتعرَّف على المحادثة، لم يُرسل شيء",
   "msg_summary_failed": "«{n}»: لم يُتحقق من الملخص، لم يُرسل /clear",
   "msg_already_pending": "«{n}»: الملخص قيد التنفيذ بالفعل",
-  "msg_reset_not_sent": "«{n}»: لم يُرسل /clear"
+  "msg_reset_not_sent": "«{n}»: لم يُرسل /clear",
+  "msg_changed_since_confirm": "«{n}»: تغيّرت بعد التأكيد، لم يُرسل شيء"
 }

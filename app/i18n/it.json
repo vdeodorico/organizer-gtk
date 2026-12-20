@@ -51,5 +51,6 @@
   "msg_unknown_session": "«{n}»: conversazione non riconosciuta, non inviato",
   "msg_summary_failed": "«{n}»: riassunto non verificato, /clear non inviato",
   "msg_already_pending": "«{n}»: riassunto già in corso",
-  "msg_reset_not_sent": "«{n}»: /clear non inviato"
+  "msg_reset_not_sent": "«{n}»: /clear non inviato",
+  "msg_changed_since_confirm": "«{n}»: cambiata dopo la conferma, non inviato"
 }

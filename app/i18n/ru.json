@@ -51,5 +51,6 @@
   "msg_unknown_session": "«{n}»: сеанс не распознан, ничего не отправлено",
   "msg_summary_failed": "«{n}»: сводка не подтверждена, /clear не отправлен",
   "msg_already_pending": "«{n}»: сводка уже выполняется",
-  "msg_reset_not_sent": "«{n}»: /clear не отправлен"
+  "msg_reset_not_sent": "«{n}»: /clear не отправлен",
+  "msg_changed_since_confirm": "«{n}»: изменилась после подтверждения, не отправлено"
 }

@@ -275,6 +275,45 @@ class P0(unittest.TestCase):
         self.assertNotIn("chiusura_esterna", azz)
 
 
+class ConfermaDialogo(unittest.TestCase):
+    """Alla conferma si ricontrolla conversazione e pannello mostrati nel dialogo."""
+
+    def setUp(self):
+        for riga in tmux("list-sessions", "-F", "#{session_name}").stdout.split():
+            if riga != ANCORA:
+                tmux("kill-session", "-t", f"={riga}")
+        for f in DATI.glob("organizer.db*"):
+            f.unlink()
+        (DATI / "azioni.jsonl").unlink(missing_ok=True)
+        DATI.mkdir(parents=True, exist_ok=True)
+        self.m = qt.Muro()
+
+    def _verifiche(self, nomi):
+        """Come il QML: conversazione e pannello delle sessioni mostrate nel dialogo."""
+        return json.dumps({n: {"sid": self.m._dati[n]["sessione"], "pannello": self.m._dati[n]["pannello"]}
+                           for n in nomi})
+
+    def test_chiusura_non_eseguita_se_la_conversazione_e_cambiata(self):
+        nuova_sessione("alfa")
+        hook("alfa", "UserPromptSubmit", SID_A)
+        self.m.tick()
+        v = self._verifiche(["alfa"])
+        hook("alfa", "UserPromptSubmit", SID_A2)                   # cambiata dopo il dialogo
+        self.m.tick()
+        self.m.chiudi("alfa", v)
+        self.assertIn("alfa", {t["nome"] for t in org.sessioni_tmux()})
+        self.assertIn("conferma_scartata", [a["azione"] for a in azioni()])
+
+    def test_chiusura_eseguita_se_nulla_e_cambiato(self):
+        nuova_sessione("alfa")
+        hook("alfa", "UserPromptSubmit", SID_A)
+        self.m.tick()
+        v = self._verifiche(["alfa"])
+        self.m.tick()
+        self.m.chiudi("alfa", v)
+        self.assertNotIn("alfa", {t["nome"] for t in org.sessioni_tmux()})
+
+
 class Versione(unittest.TestCase):
     def test_versione_da_riga_di_comando_e_nel_muro(self):
         r = subprocess.run([sys.executable, ORG_PY, "versione"], capture_output=True, text=True, env=os.environ)

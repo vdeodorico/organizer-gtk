@@ -20,6 +20,8 @@ L’obiettivo è gestire più sessioni Claude Code in una sola finestra nativa, 
 - [x] In `app/organizer_qt.py`, legare ogni richiesta di riassunto a conversazione, pannello e turno specifici. Consentire il reset solo dopo conferma esplicita, completamento riuscito del turno corrispondente e salvataggio locale del riassunto consultabile. Se manca una prova affidabile, fermarsi prima di /clear. Bloccare shell, processi sconosciuti, errori, timeout e richieste in attesa. Mai ripetere azioni pendenti al riavvio.
 - [x] Registrare localmente data, azione, ID, conferma ed esito, senza testo dei comandi. Distinguere chiusura esterna da chiusura richiesta. La X sul gruppo conserva le sessioni in Tutte. La X sul terminale chiude soltanto quel terminale dopo conferma.
 
+> Stato P0 voce 2 (PR «p0-focus-selezione», v0.2.1): fatto — la scrittura non cambia con Ctrl+clic; il destinatario e la selezione restano solo tra le sessioni del gruppo visibile; «Annulla» è la scelta di Invio ed Esc; alla conferma si ricontrollano conversazione e pannello mostrati nel dialogo. Da verificare con mouse e tastiera sul muro: vedi PR.
+
 > Stato P0 (PR «p0-destinazioni-sicure»): dimostrate con `tests/test_p0_destinazioni.py` le voci 1, 3 e 4 e la chiusura esterna. Non ancora: separazione di focus, selezione e trascinamento (voce 2), e la prova di uscita con mouse reale nella finestra Linux, che resta da fare.
 
 **Prova di uscita** — Due sessioni nella stessa cartella, nomi con prefisso comune e una terza ricreata con lo stesso nome. Provare Stop fuori ordine, doppio clic, annullamento, cambio gruppo e riavvio nel mezzo. Zero invii indesiderati. Un solo reset nella prova positiva, verificato sul destinatario isolato.

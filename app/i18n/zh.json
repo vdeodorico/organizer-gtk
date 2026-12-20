@@ -51,5 +51,6 @@
   "msg_unknown_session": "«{n}»：无法识别对话，未发送",
   "msg_summary_failed": "«{n}»：摘要未能确认，未发送 /clear",
   "msg_already_pending": "«{n}»：摘要已在进行中",
-  "msg_reset_not_sent": "«{n}»：未发送 /clear"
+  "msg_reset_not_sent": "«{n}»：未发送 /clear",
+  "msg_changed_since_confirm": "«{n}»：确认后已变化，未发送"
 }

@@ -51,5 +51,6 @@
   "msg_unknown_session": "«{n}»: 会話を特定できないため、送信しませんでした",
   "msg_summary_failed": "«{n}»: 要約を確認できないため /clear は送信しませんでした",
   "msg_already_pending": "«{n}»: 要約はすでに進行中です",
-  "msg_reset_not_sent": "«{n}»: /clear は送信しませんでした"
+  "msg_reset_not_sent": "«{n}»: /clear は送信しませんでした",
+  "msg_changed_since_confirm": "«{n}»: 確認後に変わったため、送信しませんでした"
 }
