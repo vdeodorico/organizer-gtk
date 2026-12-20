@@ -4,6 +4,7 @@
   organizer.py hook <evento>   chiamato dagli hook di Claude Code (JSON su stdin)
   organizer.py server          lavagna web (LAN/Tailscale), protetta da token
   organizer.py stats           statistiche da terminale
+  organizer.py versione        versione installata
 """
 import json
 import os
@@ -22,6 +23,11 @@ BASE = Path(os.environ.get("ORGANIZER_HOME") or Path(__file__).resolve().parent)
 DB = BASE / "organizer.db"
 TOKEN_FILE = BASE / ".token"
 PORTA = 8787
+
+# Versione mostrata in tutte le interfacce e dal comando «organizer.py versione».
+# Va aumentata a ogni PR che cambia il comportamento.
+VERSIONE = "0.2.0"
+DATA_VERSIONE = "2026-12-20"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS eventi (
@@ -901,6 +907,8 @@ if __name__ == "__main__":
         server()
     elif comando == "stats":
         stampa_statistiche()
+    elif comando == "versione":
+        print(f"Organizer {VERSIONE} ({DATA_VERSIONE})")
     else:
         print(__doc__)
         sys.exit(2)
