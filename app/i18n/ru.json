@@ -46,5 +46,10 @@
   "confirm": "Подтвердить",
   "write_to": "Ввод в {n}, затем Enter",
   "write_pick": "Выберите одну сессию для ввода",
-  "write_to_short": "→ {n}"
+  "write_to_short": "→ {n}",
+  "state_unknown": "неизвестно",
+  "msg_unknown_session": "«{n}»: сеанс не распознан, ничего не отправлено",
+  "msg_summary_failed": "«{n}»: сводка не подтверждена, /clear не отправлен",
+  "msg_already_pending": "«{n}»: сводка уже выполняется",
+  "msg_reset_not_sent": "«{n}»: /clear не отправлен"
 }

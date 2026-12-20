@@ -46,5 +46,10 @@
   "confirm": "Confirmar",
   "write_to": "Escribe a {n} y pulsa Intro",
   "write_pick": "Selecciona una sesión para escribir",
-  "write_to_short": "→ {n}"
+  "write_to_short": "→ {n}",
+  "state_unknown": "desconocido",
+  "msg_unknown_session": "«{n}»: conversación no reconocida, no enviado",
+  "msg_summary_failed": "«{n}»: resumen no verificado, /clear no enviado",
+  "msg_already_pending": "«{n}»: resumen ya en curso",
+  "msg_reset_not_sent": "«{n}»: /clear no enviado"
 }

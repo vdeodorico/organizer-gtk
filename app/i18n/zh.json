@@ -46,5 +46,10 @@
   "confirm": "确认",
   "write_to": "输入到 {n} 并按回车",
   "write_pick": "选择一个会话来输入",
-  "write_to_short": "→ {n}"
+  "write_to_short": "→ {n}",
+  "state_unknown": "未知",
+  "msg_unknown_session": "«{n}»：无法识别对话，未发送",
+  "msg_summary_failed": "«{n}»：摘要未能确认，未发送 /clear",
+  "msg_already_pending": "«{n}»：摘要已在进行中",
+  "msg_reset_not_sent": "«{n}»：未发送 /clear"
 }

@@ -46,5 +46,10 @@
   "confirm": "Bestätigen",
   "write_to": "An {n} schreiben und Eingabe drücken",
   "write_pick": "Wähle eine Sitzung zum Schreiben",
-  "write_to_short": "→ {n}"
+  "write_to_short": "→ {n}",
+  "state_unknown": "unbekannt",
+  "msg_unknown_session": "«{n}»: Unterhaltung nicht erkannt, nichts gesendet",
+  "msg_summary_failed": "«{n}»: Zusammenfassung nicht bestätigt, /clear nicht gesendet",
+  "msg_already_pending": "«{n}»: Zusammenfassung läuft bereits",
+  "msg_reset_not_sent": "«{n}»: /clear nicht gesendet"
 }

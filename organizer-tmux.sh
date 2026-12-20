@@ -16,9 +16,11 @@ LARGHEZZA_BARRA=34
 CLAUDE_CMD="${CLAUDE_CMD:-claude}"
 
 # Sessioni Claude: tutte le sessioni del socket tranne il cruscotto e le schede
+# I contenitori delle schede hanno il contrassegno @organizer_interno=1 (o, se creati prima, la finestra «muro»).
+# Una sessione reale con un nome scheda-* resta una sessione Claude.
 sessioni_claude() {
-  "${T[@]}" list-sessions -F '#{session_name}' 2>/dev/null \
-    | grep -v '^organizer$' | grep -v '^scheda-' || true
+  "${T[@]}" list-sessions -F '#{session_name}|#{window_name}|#{@organizer_interno}' 2>/dev/null \
+    | awk -F'|' '$1 != "organizer" && $3 != "1" && !($1 ~ /^scheda-/ && $2 == "muro") {print $1}' || true
 }
 
 # ---------- barra laterale (gira dentro il suo riquadro) ----------
@@ -136,6 +138,7 @@ muro_scheda() {
   local cruscotto="scheda-$nome"
 
   "${T[@]}" new-session -d -s "$cruscotto" -n muro -x 240 -y 60
+  "${T[@]}" set-option -t "$cruscotto" @organizer_interno 1
   "${T[@]}" set-option -g mouse on
   "${T[@]}" set-option -g allow-rename off
   "${T[@]}" set-option -g set-titles off

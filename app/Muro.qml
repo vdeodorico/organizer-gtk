@@ -121,6 +121,7 @@ Window {
         function statoEtichetta(d) {
             if (!d) return ""
             if (d.stato === "morta") return t("state_dead")
+            if (d.stato === "sconosciuto") return t("state_unknown")
             if (d.stato === "finita") return t("state_done")
             if (d.stato === "attesa") return (d.attesa_min || 0) > 0 ? tn("wait_min", d.attesa_min) : t("state_wait")
             return t("state_work")

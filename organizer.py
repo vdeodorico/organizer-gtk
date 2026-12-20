@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 
-BASE = Path(__file__).resolve().parent
+BASE = Path(os.environ.get("ORGANIZER_HOME") or Path(__file__).resolve().parent)
 DB = BASE / "organizer.db"
 TOKEN_FILE = BASE / ".token"
 PORTA = 8787
@@ -361,7 +361,7 @@ ROOT = Path.home() / "dev"                  # le sole cartelle che si possono av
 SCRIPT = BASE / "organizer-tmux.sh"
 SCHEDE_FILE = BASE / "schede.json"
 TITOLI_FILE = BASE / "titoli.json"
-TMUX_SOCK = "organizer"
+TMUX_SOCK = os.environ.get("ORGANIZER_SOCK", "organizer")
 CLAUDE_CMD = os.environ.get("CLAUDE_CMD", "claude")
 NOME_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 ORA_LIMITE_RESET_TOKEN = 150_000
@@ -372,15 +372,27 @@ def tmux(*args, timeout=10):
                           capture_output=True, text=True, timeout=timeout)
 
 
+def e_contenitore(nome, finestra, contrassegno):
+    """Contenitori interni del cruscotto, non sessioni Claude.
+
+    I contenitori creati da organizer-tmux.sh hanno il contrassegno @organizer_interno=1.
+    Quelli creati prima del contrassegno si riconoscono dalla sola finestra «muro».
+    Una sessione reale con un nome scheda-* resta visibile."""
+    if nome == "organizer" or contrassegno == "1":
+        return True
+    return nome.startswith("scheda-") and finestra == "muro"
+
+
 def sessioni_tmux():
-    """Sessioni Claude vive nel socket organizer (escluso il cruscotto e le schede)."""
-    r = tmux("list-sessions", "-F", "#{session_name}\t#{session_activity}\t#{pane_current_path}")
+    """Sessioni Claude vive nel socket organizer (escluso il cruscotto e i contenitori delle schede)."""
+    r = tmux("list-sessions", "-F",
+             "#{session_name}|#{session_activity}|#{window_name}|#{@organizer_interno}|#{pane_current_path}")
     out = []
     if r.returncode != 0:
         return out
     for riga in r.stdout.splitlines():
-        nome, att, cartella = (riga.split("\t") + ["", "", ""])[:3]
-        if nome == "organizer" or nome.startswith("scheda-"):
+        nome, att, finestra, contrassegno, cartella = (riga.split("|", 4) + ["", "", "", "", ""])[:5]
+        if e_contenitore(nome, finestra, contrassegno):
             continue
         out.append({"nome": nome, "attivita": int(att or 0), "cartella": cartella,
                     "anteprima": anteprima(nome, 300)})
@@ -405,15 +417,22 @@ def stato_completo(con):
     cartelle_tmux = set()
     for t in sessioni_tmux():
         cartelle_tmux.add(t["cartella"])
+        # lo stato viene dalla conversazione registrata per questo terminale, non dalla cartella:
+        # due conversazioni nella stessa cartella non si scambiano più gli eventi
+        term = con.execute("SELECT claude_session FROM terminali WHERE nome=?", (t["nome"],)).fetchone()
+        sid = term["claude_session"] if term else None
         ev = con.execute(
-            "SELECT ts, stato, messaggio FROM eventi WHERE cwd=? ORDER BY id DESC LIMIT 1",
-            (t["cartella"],)).fetchone()
+            "SELECT id, ts, stato, messaggio FROM eventi WHERE session_id=? ORDER BY id DESC LIMIT 1",
+            (sid,)).fetchone() if sid else None
         progetto = Path(t["cartella"]).name if t["cartella"] else t["nome"]
         cons = con.execute(
             "SELECT modello, turni, contesto_ultimo, output_tokens FROM consumi WHERE progetto=?"
             " ORDER BY aggiornato DESC LIMIT 1", (progetto,)).fetchone()
         inattiva_min = int((adesso - t["attivita"]) / 60)
-        stato = ev["stato"] if ev else "lavoro"
+        if not sid:
+            stato = "sconosciuto"          # nessuna conversazione associata: non si sa a chi si scrive
+        else:
+            stato = ev["stato"] if ev else "lavoro"
         icone = []
         if stato == "attesa":
             icone.append("attesa")                 # lampeggia: serve una tua risposta
@@ -430,7 +449,8 @@ def stato_completo(con):
             except (TypeError, ValueError):
                 attesa_min = 0
         sessioni.append({
-            "nome": t["nome"], "cartella": t["cartella"], "progetto": progetto,
+            "nome": t["nome"], "sessione": sid, "evento_id": ev["id"] if ev else None,
+            "cartella": t["cartella"], "progetto": progetto,
             "relativa": _relativa(t["cartella"]),
             "attesa_min": attesa_min,
             "stato": stato, "messaggio": ev["messaggio"] if ev else "avviata ora",
@@ -601,6 +621,80 @@ def apri_progetto(nome):
     dati[scheda] = membri
     salva_schede(dati)
     return {"scheda": scheda, "sessioni": membri, "riaperti": riaperti, "errori": errori}
+
+
+RIASSUNTI_DIR = BASE / "riassunti"           # riassunti salvati prima di ogni /clear (locali, non nel repo)
+REGISTRO_AZIONI = BASE / "azioni.jsonl"      # data, azione, sessione, conferma ed esito: mai il testo dei comandi
+
+
+def trascrizione_di(sid):
+    """File della trascrizione di una conversazione Claude, o None se non si trova."""
+    if not sid or not re.fullmatch(r"[A-Za-z0-9-]{8,64}", sid):
+        return None
+    for p in (Path.home() / ".claude" / "projects").glob(f"*/{sid}.jsonl"):
+        return p
+    return None
+
+
+def riassunto_del_turno(percorso, richiesta):
+    """Testo della risposta di Claude alla richiesta data, o "" se non è possibile dimostrarlo.
+
+    Vale solo se l'ultimo messaggio dell'utente nella trascrizione contiene la richiesta:
+    così un riassunto non può essere attribuito a un turno diverso."""
+    if not percorso or not richiesta:
+        return ""
+    try:
+        righe = Path(percorso).read_text(encoding="utf-8", errors="ignore").splitlines()
+    except OSError:
+        return ""
+    blocchi = []                                # dal più recente al più vecchio
+    for riga in reversed(righe[-4000:]):
+        try:
+            d = json.loads(riga)
+        except json.JSONDecodeError:
+            continue
+        tipo = d.get("type")
+        contenuto = (d.get("message") or {}).get("content")
+        if tipo == "user":
+            if isinstance(contenuto, str):
+                testo_utente = contenuto
+            elif isinstance(contenuto, list):
+                testo_utente = " ".join(b.get("text", "") for b in contenuto
+                                        if isinstance(b, dict) and b.get("type") == "text")
+            else:
+                continue
+            if not testo_utente.strip():
+                continue                        # risultato di uno strumento, non un messaggio
+            if richiesta not in testo_utente:
+                return ""                       # il turno più recente è di un'altra richiesta
+            return "\n".join(reversed(blocchi)).strip()
+        if tipo == "assistant" and isinstance(contenuto, list):
+            for b in reversed(contenuto):
+                if isinstance(b, dict) and b.get("type") == "text" and (b.get("text") or "").strip():
+                    blocchi.append(b["text"].strip())
+    return ""
+
+
+def salva_riassunto(nome, sid, testo):
+    """Scrive il riassunto in riassunti/ prima del /clear. Solleva OSError se non riesce."""
+    RIASSUNTI_DIR.mkdir(parents=True, exist_ok=True)
+    stampa = time.strftime("%Y%m%d-%H%M%S")
+    percorso = RIASSUNTI_DIR / f"{stampa}_{nome}_{sid[:8]}.md"
+    tmp = percorso.with_suffix(".md.tmp")
+    tmp.write_text(f"# Riassunto «{nome}» · {time.strftime('%Y-%m-%d %H:%M')}\n\n{testo}\n", encoding="utf-8")
+    tmp.replace(percorso)
+    return percorso
+
+
+def registra_azione(azione, nome, sid=None, conferma="", esito=""):
+    """Una riga per azione sulle sessioni. Non contiene il testo dei comandi inviati."""
+    riga = {"ts": time.strftime("%Y-%m-%d %H:%M:%S"), "azione": azione, "sessione": nome,
+            "conversazione": sid or "", "conferma": conferma, "esito": esito}
+    try:
+        with open(REGISTRO_AZIONI, "a", encoding="utf-8") as f:
+            f.write(json.dumps(riga, ensure_ascii=False) + "\n")
+    except OSError as e:
+        print("registro azioni non scritto:", e, file=sys.stderr)
 
 
 def chiudi_sessione(nome):
