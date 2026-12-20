@@ -6,7 +6,7 @@ Window {
     width: 1440
     height: 900
     visible: true
-    title: radice.t("app_title")
+    title: radice.t("app_title") + "  ·  v" + muro.versione
     color: "#0a0b0d"
 
     // ---- stato alla chiusura: posizione, dimensione, scheda e zoom tornano uguali alla riapertura ----

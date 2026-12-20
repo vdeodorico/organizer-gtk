@@ -275,5 +275,13 @@ class P0(unittest.TestCase):
         self.assertNotIn("chiusura_esterna", azz)
 
 
+class Versione(unittest.TestCase):
+    def test_versione_da_riga_di_comando_e_nel_muro(self):
+        r = subprocess.run([sys.executable, ORG_PY, "versione"], capture_output=True, text=True, env=os.environ)
+        self.assertEqual(r.returncode, 0)
+        self.assertEqual(r.stdout.strip(), f"Organizer {org.VERSIONE} ({org.DATA_VERSIONE})")
+        self.assertIn(org.VERSIONE, qt.Muro().versione)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -187,6 +187,10 @@ class Muro(QObject):
     def schede(self):
         return self._schede
 
+    @Property(str, constant=True)
+    def versione(self):
+        return f"{org.VERSIONE} · {org.DATA_VERSIONE}"
+
     @Property("QVariant", constant=True)
     def statoIniziale(self):
         return self._stato_iniziale
