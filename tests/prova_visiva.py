@@ -116,18 +116,18 @@ def main():
     radice.setWidth(LARGHEZZA)
     radice.setHeight(ALTEZZA)
     muro.avvia()
-    fine = time.time() + 3
-    while time.time() < fine:
+    scadenza = time.time() + 3
+    while time.time() < scadenza:
         app.processEvents()
         time.sleep(0.02)
     USCITA.mkdir(parents=True, exist_ok=True)
-    nome_file = USCITA / f"muro_{LARGHEZZA}x{ALTEZZA}_{INSIEME}_{Path(REPO).name}.png"
+    nome_file = USCITA / f"muro_{LARGHEZZA}x{ALTEZZA}_{INSIEME}_scala{os.environ.get('QT_SCALE_FACTOR', '1')}.png"
     from PySide6.QtQuick import QQuickItem
     attesa = radice.findChild(QQuickItem).grabToImage()   # il primo elemento: il Rectangle radice
     fatto = []
     attesa.ready.connect(lambda: fatto.append(attesa.image().save(str(nome_file))))
-    fine = time.time() + 5
-    while not fatto and time.time() < fine:
+    scadenza = time.time() + 5
+    while not fatto and time.time() < scadenza:
         app.processEvents()
         time.sleep(0.02)
     if not fatto:
