@@ -5,7 +5,10 @@ su socket tmux isolato e cartella dati temporanea. Gli eventi arrivano alla fine
 quelli di una persona, ma non passano dal sistema di finestre: per la prova con mouse vero serve
 un display dedicato (es. Xvfb).
 
-    python3 tests/prova_mouse.py [cartella_uscita] [insieme]
+    python3 tests/prova_mouse.py [cartella_uscita] sette
+
+Usare l'insieme «sette»: il passo Shift + rotella richiede una griglia più alta della finestra.
+Con «tre» quel passo fallisce di proposito: la griglia non scorre.
 """
 import os
 import sys
@@ -145,6 +148,30 @@ def main():
     QTest.keyClick(finestra, Qt.Key_Return)
     attendi(0.4)
     esito("Invio senza dialogo aperto non chiude nulla", len(muro.nomi) == len(prima), f"sessioni={len(muro.nomi)}")
+
+    # 8. Shift + rotella: la griglia scorre quando è più alta della finestra
+    from PySide6.QtCore import QCoreApplication, QPointF
+    from PySide6.QtGui import QWheelEvent
+    from PySide6.QtQuick import QQuickItem as _Item
+    finestra.resize(1100, 560)              # con sette riquadri la griglia supera l'altezza
+    attendi(0.6)
+    scorritori = [i for i in finestra.findChildren(_Item) if i.property("contentHeight") is not None
+                  and i.property("contentY") is not None]
+    griglia = max(scorritori, key=lambda i: i.property("height"))   # la griglia è il più alto (le schede sono basse)
+    altezza_vista = griglia.property("height")
+    alt_contenuto = griglia.property("contentHeight")
+    esito("griglia più alta della finestra", alt_contenuto > altezza_vista,
+          f"contenuto {alt_contenuto:.0f} > vista {altezza_vista:.0f}")
+    prima_y = griglia.property("contentY")
+    punto = QPointF(300.0, 200.0)
+    evento = QWheelEvent(punto, finestra.mapToGlobal(punto.toPoint()), QPoint(0, 0), QPoint(0, -120),
+                         Qt.NoButton, Qt.ShiftModifier, Qt.NoScrollPhase, False)
+    QCoreApplication.sendEvent(finestra, evento)
+    attendi(0.3)
+    dopo_y = griglia.property("contentY")
+    esito("Shift + rotella fa scorrere la griglia", dopo_y > prima_y, f"contentY {prima_y:.0f} -> {dopo_y:.0f}")
+    finestra.resize(LARGHEZZA, ALTEZZA)
+    attendi(0.4)
 
     schermata("fine")
     print(f"\n{sum(ok for _, ok in ESITI)}/{len(ESITI)} verifiche riuscite", flush=True)
