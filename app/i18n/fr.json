@@ -52,5 +52,17 @@
   "msg_summary_failed": "«{n}» : résumé non vérifié, /clear non envoyé",
   "msg_already_pending": "«{n}» : résumé déjà en cours",
   "msg_reset_not_sent": "«{n}» : /clear non envoyé",
-  "msg_changed_since_confirm": "«{n}» : modifiée après confirmation, rien d'envoyé"
+  "msg_changed_since_confirm": "«{n}» : modifiée après confirmation, rien d'envoyé",
+  "unit_d": "j",
+  "unit_h": "h",
+  "unit_min": "min",
+  "wait_since": "en attente depuis",
+  "more_actions": "Autres actions",
+  "count_one": "{n} session",
+  "confirm_close_one": "Fermer {n} session ?",
+  "confirm_summary_one": "Demander un résumé à {n} session puis la vider (/clear) ?",
+  "msg_closed_one": "{n} session fermée",
+  "msg_summary_sent_one": "Résumé demandé à {n} session",
+  "wait_for": "en attente {n}",
+  "scroll_hint": "Maj + molette : fait défiler le mur"
 }

@@ -52,5 +52,12 @@
   "msg_summary_failed": "«{n}»: 要約を確認できないため /clear は送信しませんでした",
   "msg_already_pending": "«{n}»: 要約はすでに進行中です",
   "msg_reset_not_sent": "«{n}»: /clear は送信しませんでした",
-  "msg_changed_since_confirm": "«{n}»: 確認後に変わったため、送信しませんでした"
+  "msg_changed_since_confirm": "«{n}»: 確認後に変わったため、送信しませんでした",
+  "unit_d": "日",
+  "unit_h": "時間",
+  "unit_min": "分",
+  "wait_since": "待機開始から",
+  "more_actions": "その他の操作",
+  "wait_for": "待機 {n}",
+  "scroll_hint": "Shift + ホイール：壁面をスクロール"
 }

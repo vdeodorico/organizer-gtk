@@ -21,6 +21,7 @@ L’obiettivo è gestire più sessioni Claude Code in una sola finestra nativa, 
 - [x] Registrare localmente data, azione, ID, conferma ed esito, senza testo dei comandi. Distinguere chiusura esterna da chiusura richiesta. La X sul gruppo conserva le sessioni in Tutte. La X sul terminale chiude soltanto quel terminale dopo conferma.
 
 > Stato P0 voce 2 (PR «p0-focus-selezione», v0.2.1): fatto — la scrittura non cambia con Ctrl+clic; il destinatario e la selezione restano solo tra le sessioni del gruppo visibile; «Annulla» è la scelta di Invio ed Esc; alla conferma si ricontrollano conversazione e pannello mostrati nel dialogo. Da verificare con mouse e tastiera sul muro: vedi PR.
+> Stato P2 (branch «p2-griglia-comandi-avvisi», v0.2.2): fatte le voci della griglia unica e delle durate. Prove: `tests/test_p2_avvisi.py` (27 test con gli altri, OK), screenshot offscreen a 1100×700 con 3, 5, 7 riquadri e 1440×900 (`tests/prova_visiva.py`), prova con eventi sintetici QTest su muro offscreen (`tests/prova_mouse.py`, 9/9). Non ancora dimostrate: mouse vero su display, 1366×768 e 1920×1080 a 100% e 125%, trascinamento animato, RTL, touch, revisione madrelingua delle traduzioni, README.
 
 > Stato P0 (PR «p0-destinazioni-sicure»): dimostrate con `tests/test_p0_destinazioni.py` le voci 1, 3 e 4 e la chiusura esterna. Non ancora: separazione di focus, selezione e trascinamento (voce 2), e la prova di uscita con mouse reale nella finestra Linux, che resta da fare.
 
@@ -37,10 +38,10 @@ L’obiettivo è gestire più sessioni Claude Code in una sola finestra nativa, 
 
 ## P2 · Griglia, comandi e avvisi
 
-- [ ] Usare un solo calcolo dei rettangoli per disegno, destinazione del trascinamento, X e avvisi. Con tre terminali provare due sopra e uno a tutta larghezza sotto. Con cinque e sette distribuire le righe senza buchi. Consentire scorrimento del muro quando non resta spazio leggibile.
+- [x] Usare un solo calcolo dei rettangoli per disegno, destinazione del trascinamento, X e avvisi. Con tre terminali provare due sopra e uno a tutta larghezza sotto. Con cinque e sette distribuire le righe senza buchi. Consentire scorrimento del muro quando non resta spazio leggibile.
 - [ ] Durante il trascinamento mostrare la scheda sotto il puntatore, uno spazio grigio numerato e lo spostamento animato delle altre. Contenuti leggibili. Esc annulla. Verificare anche la riga incompleta, il cambio gruppo e il salvataggio dell’ordine in Tutte e nei gruppi.
 - [ ] Schede in alto scorrevoli con nome, contatore e X distinta dalla presa. Cursore a mano sulla X. Spostare azioni secondarie in un menu quando manca spazio. Conservare accessibili zoom, F11, chiusura e lingua. Controllare che il bordo inferiore resti visibile.
-- [ ] Formattare 3 704 minuti come **2 g 13 h 44 min** in italiano. Aggiungere durata precisa al passaggio del mouse. Usare una regola comune per badge e riquadro. Provare soglie 5, 10, 20 minuti e ritorno dopo riconoscimento senza comando. Pulsare solo l’icona, rispettare la riduzione del movimento. Un clic riconosce e porta il focus al terminale.
+- [x] Formattare 3 704 minuti come **2 g 13 h 44 min** in italiano. Aggiungere durata precisa al passaggio del mouse. Usare una regola comune per badge e riquadro. Provare soglie 5, 10, 20 minuti e ritorno dopo riconoscimento senza comando. Pulsare solo l’icona, rispettare la riduzione del movimento. Un clic riconosce e porta il focus al terminale.
 - [ ] Correggere plurali e testi lunghi nelle 11 lingue. Verificare RTL e font. Per touch prevedere bersagli da 44 px, selezione senza Ctrl, scorrimento a dito e tastiera virtuale. Dichiarare il supporto touch solo dopo una prova su hardware.
 
 **Prova di uscita** — Schermate a 1100 × 700, 1366 × 768 e 1920 × 1080 al 100% e 125%. Video breve di trascinamento fra righe con annullamento, rilascio, riapertura e ordine conservato. Nessun comando coperto, nessun clic sulla X interpretato come trascinamento.

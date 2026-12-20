@@ -52,5 +52,22 @@
   "msg_summary_failed": "«{n}»: сводка не подтверждена, /clear не отправлен",
   "msg_already_pending": "«{n}»: сводка уже выполняется",
   "msg_reset_not_sent": "«{n}»: /clear не отправлен",
-  "msg_changed_since_confirm": "«{n}»: изменилась после подтверждения, не отправлено"
+  "msg_changed_since_confirm": "«{n}»: изменилась после подтверждения, не отправлено",
+  "unit_d": "д",
+  "unit_h": "ч",
+  "unit_min": "мин",
+  "wait_since": "ждёт",
+  "more_actions": "Другие действия",
+  "count_one": "Сессия: {n}",
+  "count_few": "Сессии: {n}",
+  "confirm_close_one": "Закрыть сессию: {n}?",
+  "confirm_close_few": "Закрыть сессии: {n}?",
+  "confirm_summary_one": "Попросить резюме у {n} сессии, а затем очистить её (/clear)?",
+  "confirm_summary_few": "Попросить резюме у {n} сессии, а затем очистить их (/clear)?",
+  "msg_closed_one": "Закрыта сессия: {n}",
+  "msg_closed_few": "Закрыто сессии: {n}",
+  "msg_summary_sent_one": "Запрошен итог для сессии: {n}",
+  "msg_summary_sent_few": "Запрошен итог для сессии: {n}",
+  "wait_for": "ждёт {n}",
+  "scroll_hint": "Shift + колесо: прокрутка стены"
 }

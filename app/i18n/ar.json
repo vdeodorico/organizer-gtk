@@ -52,5 +52,22 @@
   "msg_summary_failed": "«{n}»: لم يُتحقق من الملخص، لم يُرسل /clear",
   "msg_already_pending": "«{n}»: الملخص قيد التنفيذ بالفعل",
   "msg_reset_not_sent": "«{n}»: لم يُرسل /clear",
-  "msg_changed_since_confirm": "«{n}»: تغيّرت بعد التأكيد، لم يُرسل شيء"
+  "msg_changed_since_confirm": "«{n}»: تغيّرت بعد التأكيد، لم يُرسل شيء",
+  "unit_d": "ي",
+  "unit_h": "س",
+  "unit_min": "د",
+  "wait_since": "في الانتظار منذ",
+  "more_actions": "إجراءات أخرى",
+  "count_two": "{n} جلستان",
+  "count_few": "{n} جلسات",
+  "confirm_close_two": "إغلاق {n} جلستين؟",
+  "confirm_close_few": "إغلاق {n} جلسات؟",
+  "confirm_summary_two": "طلب ملخص من {n} جلستين ثم مسحهما (/clear)؟",
+  "confirm_summary_few": "طلب ملخص من {n} جلسات ثم مسحها (/clear)؟",
+  "msg_closed_two": "أُغلقت {n} جلستان",
+  "msg_closed_few": "أُغلقت {n} جلسات",
+  "msg_summary_sent_two": "طُلب التلخيص من {n} جلستين",
+  "msg_summary_sent_few": "طُلب التلخيص من {n} جلسات",
+  "wait_for": "في الانتظار {n}",
+  "scroll_hint": "Shift + عجلة الفأرة: تمرير الجدار"
 }
