@@ -26,7 +26,7 @@ PORTA = 8787
 
 # Versione mostrata in tutte le interfacce e dal comando «organizer.py versione».
 # Va aumentata a ogni PR che cambia il comportamento.
-VERSIONE = "0.2.0"
+VERSIONE = "0.2.1"
 DATA_VERSIONE = "2026-12-20"
 
 SCHEMA = """
@@ -401,8 +401,14 @@ def sessioni_tmux():
         if e_contenitore(nome, finestra, contrassegno):
             continue
         out.append({"nome": nome, "attivita": int(att or 0), "cartella": cartella,
-                    "anteprima": anteprima(nome, 300)})
+                    "pannello": pannello_di(nome), "anteprima": anteprima(nome, 300)})
     return out
+
+
+def pannello_di(nome):
+    """Identificatore del pannello attivo della sessione (es. %3), o "" se non si legge."""
+    r = tmux("display-message", "-p", "-t", "=" + nome + ":", "#{pane_id}")
+    return r.stdout.strip() if r.returncode == 0 else ""
 
 
 def anteprima(nome, righe=40):
@@ -455,7 +461,8 @@ def stato_completo(con):
             except (TypeError, ValueError):
                 attesa_min = 0
         sessioni.append({
-            "nome": t["nome"], "sessione": sid, "evento_id": ev["id"] if ev else None,
+            "nome": t["nome"], "sessione": sid, "pannello": t["pannello"],
+            "evento_id": ev["id"] if ev else None,
             "cartella": t["cartella"], "progetto": progetto,
             "relativa": _relativa(t["cartella"]),
             "attesa_min": attesa_min,

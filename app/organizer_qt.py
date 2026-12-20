@@ -398,10 +398,31 @@ class Muro(QObject):
             org.registra_azione("reset_non_inviato", nome, p["sid"], conferma="si", esito="shell o pannello non pronto")
             self._avvisa("msg_reset_not_sent", n=nome)
 
-    @Slot(str)
-    def riassumiEReset(self, nomi_csv):
+    def _confermati(self, nomi, verifiche):
+        """Dal dialogo di conferma: tiene solo le sessioni ancora come le ha mostrate il dialogo
+        (stessa conversazione e stesso pannello). Le altre non ricevono nulla."""
+        if not verifiche:
+            return nomi
+        try:
+            mostrate = json.loads(verifiche)
+        except ValueError:
+            return []
+        ok = []
+        for n in nomi:
+            s = self._dati.get(n)
+            m = mostrate.get(n) or {}
+            if s and m.get("sid") and s.get("sessione") == m["sid"] and s.get("pannello") == m.get("pannello"):
+                ok.append(n)
+            else:
+                org.registra_azione("conferma_scartata", n, m.get("sid"), conferma="si",
+                                    esito="conversazione o pannello cambiati dopo il dialogo")
+                self._avvisa("msg_changed_since_confirm", n=n)
+        return ok
+
+    @Slot(str, str)
+    def riassumiEReset(self, nomi_csv, verifiche=""):
         """Chiede a ogni sessione selezionata un riassunto; il /clear arriva solo dopo, verificato."""
-        scelti = [n for n in nomi_csv.split(",") if n and n in self._dati]
+        scelti = self._confermati([n for n in nomi_csv.split(",") if n and n in self._dati], verifiche)
         if not scelti:
             self._avvisa("msg_none_selected")
             return
@@ -539,10 +560,10 @@ class Muro(QObject):
             self.schedaCambiata.emit()
         self.tick()
 
-    @Slot(str)
-    def chiudi(self, nomi_csv):
+    @Slot(str, str)
+    def chiudi(self, nomi_csv, verifiche=""):
         """Chiude (kill-session) le sessioni indicate. Il clic di conferma è fatto in QML."""
-        nomi = [n for n in nomi_csv.split(",") if n and n in self._dati]
+        nomi = self._confermati([n for n in nomi_csv.split(",") if n and n in self._dati], verifiche)
         if not nomi:
             self._avvisa("msg_none_selected")
             return

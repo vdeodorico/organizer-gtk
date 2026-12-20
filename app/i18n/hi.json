@@ -51,5 +51,6 @@
   "msg_unknown_session": "«{n}»: बातचीत पहचानी नहीं गई, कुछ नहीं भेजा गया",
   "msg_summary_failed": "«{n}»: सारांश सत्यापित नहीं, /clear नहीं भेजा गया",
   "msg_already_pending": "«{n}»: सारांश पहले से चल रहा है",
-  "msg_reset_not_sent": "«{n}»: /clear नहीं भेजा गया"
+  "msg_reset_not_sent": "«{n}»: /clear नहीं भेजा गया",
+  "msg_changed_since_confirm": "«{n}»: पुष्टि के बाद बदल गई, कुछ नहीं भेजा गया"
 }

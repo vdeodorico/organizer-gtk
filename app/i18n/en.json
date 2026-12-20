@@ -51,5 +51,6 @@
   "msg_unknown_session": "«{n}»: conversation not recognized, not sent",
   "msg_summary_failed": "«{n}»: summary not verified, /clear not sent",
   "msg_already_pending": "«{n}»: summary already in progress",
-  "msg_reset_not_sent": "«{n}»: /clear not sent"
+  "msg_reset_not_sent": "«{n}»: /clear not sent",
+  "msg_changed_since_confirm": "«{n}»: changed after confirmation, not sent"
 }
