@@ -28,8 +28,10 @@ L’obiettivo è gestire più sessioni Claude Code in una sola finestra nativa, 
 **Prova di uscita** — Due sessioni nella stessa cartella, nomi con prefisso comune e una terza ricreata con lo stesso nome. Provare Stop fuori ordine, doppio clic, annullamento, cambio gruppo e riavvio nel mezzo. Zero invii indesiderati. Un solo reset nella prova positiva, verificato sul destinatario isolato.
 
 ## P1 · Terminale interattivo e velocità
+> Stato P1 (branch «p3-elenco-riavvio-p1-pty», v0.2.3): scelto il componente: client `tmux attach -f ignore-size` su PTY, schermo virtuale con pyte (LGPL-3.0, pura Python, installato in `~/.local/share/organizer-venv`). Prototipo in `app/terminale_pty.py`. Misura headless con `tests/prova_terminale_pty.py`, sonde sequenziali su socket isolato: mediana 1,8 ms, p95 2,0 ms, con 3, 10, 20 e 50 pannelli, nessuna sonda persa. Non ancora: integrazione in Muro.qml, clic per scrivere, attese di 150 ms, prove di tasti e incolla nella finestra, latenza con output che scorre.
 
-- [ ] Oggi `app/Muro.qml` mostra anteprime e usa `testoCampo`. Prototipare un terminale nativo integrabile con Qt, collegato a tmux tramite PTY. Valutare licenza, dipendenze, supporto Wayland/X11 e memoria prima di scegliere il componente. Mantenere le anteprime leggere per i pannelli inattivi se necessario.
+
+- [x] Oggi `app/Muro.qml` mostra anteprime e usa `testoCampo`. Prototipare un terminale nativo integrabile con Qt, collegato a tmux tramite PTY. Valutare licenza, dipendenze, supporto Wayland/X11 e memoria prima di scegliere il componente. Mantenere le anteprime leggere per i pannelli inattivi se necessario.
 - [ ] Un clic nel corpo porta il cursore lì e consente di digitare subito. Mostrare il focus anche con un contorno. Doppio clic alterna muro e zoom mantenendo focus e testo. Trascinamento solo dall’intestazione. Nessun campo separato obbligatorio. Su/Giù usano la cronologia della sessione corrente. Evitare di scrivere nuovi comandi in una cronologia globale in chiaro.
 - [ ] Togliere le attese bloccanti da 150 ms e le catture sincrone dal thread grafico. Conservare l’ordine dei tasti. Aggiornare solo i riquadri cambiati. Ridimensionare il terminale quando cambia lo spazio, mantenere accessibili righe lunghe e scrollback. La rotella agisce sul pannello sotto il puntatore. Nuovo output non deve spostare chi legge righe precedenti.
 - [ ] Verificare Invio, backspace, accenti, incolla, frecce, Esc, Ctrl+C, selezione testo, ritorno al fondo e passaggio rapido fra due pannelli. Provare sia shell sia Claude Code in una sessione dedicata.
@@ -47,6 +49,8 @@ L’obiettivo è gestire più sessioni Claude Code in una sola finestra nativa, 
 **Prova di uscita** — Schermate a 1100 × 700, 1366 × 768 e 1920 × 1080 al 100% e 125%. Video breve di trascinamento fra righe con annullamento, rilascio, riapertura e ordine conservato. Nessun comando coperto, nessun clic sulla X interpretato come trascinamento.
 
 ## P3 · Riapertura e riavvio del PC
+> Stato P3 (stesso branch): elenco delle sessioni aperte in `sessioni_aperte.json` (scrittura atomica, aggiornato solo quando tmux risponde, chiusura dal muro lo rimuove), `da_riaprire()` per riaprire una sessione per volta con `ripristina(nome)`, `salvaStato` atomico. Prove: `tests/test_p3_elenco.py` (7 test, riavvio simulato con server tmux morto). Non ancora: pulsante di riapertura nel muro, salvataggio di gruppo, ordine, titoli, zoom e posizione di lettura nell'elenco, riavvio reale del PC (non eseguibile qui).
+
 
 - [ ] Alla riapertura riconnettere le sessioni vive senza duplicati. Salvare atomicamente gruppo, ordine, titoli, zoom, posizione di lettura e geometria. Se manca il monitor precedente riportare la finestra su quello disponibile.
 - [ ] Dopo il riavvio di Linux tmux perde i processi. Conservare un elenco delle sole sessioni aperte all’ultimo salvataggio valido. Distinguere chiusura volontaria, arresto del sistema e socket temporaneamente indisponibile. Evitare che la prima lettura vuota cancelli l’elenco. Non richiamare indiscriminatamente `ripristina_tutte`.
