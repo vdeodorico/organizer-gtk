@@ -66,7 +66,8 @@
   "wait_for": "waiting {n}",
   "scroll_hint": "Shift + wheel: scrolls the wall",
   "new_session": "+ Session",
-  "new_session_name": "Name (letters, digits, - and _)",
-  "new_session_folder": "Folder inside ~/dev (empty = ~/dev)",
+  "new_session_name": "Name (spaces become -)",
+  "new_session_folder": "Claude's working folder, inside ~/dev (optional)",
+  "new_session_folder_hint": "The project folder Claude starts in, e.g. ADER or ADER/BASIC (a full path works too). Leave it empty to start in ~/dev. It is not where the session gets saved.",
   "new_session_create": "Create"
 }

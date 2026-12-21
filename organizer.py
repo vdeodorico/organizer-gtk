@@ -26,7 +26,7 @@ PORTA = 8787
 
 # Versione mostrata in tutte le interfacce e dal comando «organizer.py versione».
 # Va aumentata a ogni PR che cambia il comportamento.
-VERSIONE = "0.2.4"
+VERSIONE = "0.2.5"
 DATA_VERSIONE = "2026-12-20"
 
 SCHEMA = """
@@ -545,13 +545,32 @@ def elenco_cartelle(rel):
             "cartelle": dirs}
 
 
+def nome_da_testo(testo):
+    """Dal nome scritto a mano al nome di sessione: spazi e segni diventano «-», gli accenti si tolgono.
+    «Gestione documentale» -> «Gestione-documentale». Ritorna "" se non resta niente di valido."""
+    import unicodedata
+    piano = unicodedata.normalize("NFKD", testo or "").encode("ascii", "ignore").decode()
+    return re.sub(r"[^A-Za-z0-9_-]+", "-", piano).strip("-")[:40].strip("-")
+
+
+def cartella_da_testo(testo):
+    """Accetta «ADER», «~/dev/ADER» e «/home/.../dev/ADER»: ritorna sempre il percorso relativo a ~/dev."""
+    testo = (testo or "").strip()
+    if testo == "~" or testo.startswith("~/"):
+        testo = str(Path.home()) + testo[1:]
+    return testo
+
+
 def nuova_sessione(nome, rel, esterna=True):
     """Crea la sessione tmux. esterna=True apre anche una finestra di terminale; l'app la mostra da sé."""
     if not NOME_RE.match(nome):
         raise ValueError("nome non valido (lettere, cifre, - e _)")
+    rel = cartella_da_testo(rel)
     cartella = (ROOT / rel).resolve()
-    if (cartella != ROOT and ROOT not in cartella.parents) or not cartella.is_dir():
-        raise ValueError("cartella non valida")
+    if cartella != ROOT and ROOT not in cartella.parents:
+        raise ValueError("la cartella deve stare dentro ~/dev: scrivi solo il nome, per esempio ADER")
+    if not cartella.is_dir():
+        raise ValueError(f"la cartella {cartella} non esiste")
     if tmux("has-session", "-t", nome).returncode == 0:
         raise ValueError("esiste già una sessione con questo nome")
     r = subprocess.run([str(SCRIPT), "nuova", nome, str(cartella)],
