@@ -518,7 +518,7 @@ Window {
             nomeNuova.forceActiveFocus()
         }
         function creaNuova() {
-            var n = nomeNuova.text.trim(), c = cartellaNuova.text.trim()
+            var n = muro.nomeSessione(nomeNuova.text), c = cartellaNuova.text.trim()
             var e = muro.nuovaSessione(n, c)
             if (e !== "") { erroreNuova = e; return }
             daMostrare = n
@@ -569,6 +569,7 @@ Window {
                             clip: true
                             Text { visible: !parent.text && !parent.activeFocus; text: "es. preventivo-rossi"; color: "#5d6573"; font.pixelSize: 14 }
                             Keys.onReturnPressed: radice.creaNuova()
+                            Keys.onEnterPressed: radice.creaNuova()
                             Keys.onEscapePressed: radice.dialogoNuova = false
                         }
                     }
@@ -588,8 +589,16 @@ Window {
                             clip: true
                             Text { visible: !parent.text && !parent.activeFocus; text: "es. ADER (vuoto = ~/dev)"; color: "#5d6573"; font.pixelSize: 14 }
                             Keys.onReturnPressed: radice.creaNuova()
+                            Keys.onEnterPressed: radice.creaNuova()
                             Keys.onEscapePressed: radice.dialogoNuova = false
                         }
+                    }
+                    Text {
+                        text: radice.t("new_session_folder_hint")
+                        color: "#8b93a1"
+                        font.pixelSize: 12
+                        wrapMode: Text.WordWrap
+                        width: parent.width
                     }
                     Text {
                         visible: radice.erroreNuova !== ""

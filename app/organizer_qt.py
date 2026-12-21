@@ -658,12 +658,21 @@ class Muro(QObject):
         org.tmux("send-keys", "-t", "=" + nome + ":", tasto)
         self.tick()
 
+    @Slot(str, result=str)
+    def nomeSessione(self, testo):
+        """Il nome che avrà la sessione: gli spazi diventano «-» (vedi organizer.nome_da_testo)."""
+        return org.nome_da_testo(testo)
+
     @Slot(str, str, result=str)
     def nuovaSessione(self, nome, cartella):
         """Crea una sessione Claude dentro ~/dev (come «+ Sessione» della versione GTK).
         Ritorna il messaggio d'errore, o stringa vuota se è andata."""
         try:
             org.nuova_sessione(nome, cartella, esterna=False)
+            if self._scheda != TAB_TUTTE:
+                # la sessione nuova non sta in nessuna scheda: senza passare a «Tutte» nasce ma non si vede
+                self._scheda = TAB_TUTTE
+                self.schedaCambiata.emit()
             self.tick()
             return ""
         except (ValueError, subprocess.SubprocessError, OSError) as e:

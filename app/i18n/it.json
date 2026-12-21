@@ -66,7 +66,8 @@
   "wait_for": "attesa {n}",
   "scroll_hint": "Shift + rotella: scorre il muro",
   "new_session": "+ Sessione",
-  "new_session_name": "Nome (lettere, cifre, - e _)",
-  "new_session_folder": "Cartella dentro ~/dev (vuoto = ~/dev)",
+  "new_session_name": "Nome (gli spazi diventano -)",
+  "new_session_folder": "Cartella di lavoro di Claude, dentro ~/dev (facoltativa)",
+  "new_session_folder_hint": "È la cartella del progetto in cui parte Claude, per esempio ADER oppure ADER/BASIC (va bene anche il percorso intero). Se la lasci vuota Claude parte in ~/dev. Non è il posto dove viene salvata la sessione.",
   "new_session_create": "Crea"
 }
