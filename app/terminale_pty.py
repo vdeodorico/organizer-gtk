@@ -161,6 +161,36 @@ class PannelloTmux:
                 righe[cy] = righe[cy][:cx] + "▌" + righe[cy][cx + 1:]
             return righe
 
+    def testo(self, r1, c1, r2, c2):
+        """Testo fra due celle (c2 esclusa), come lo copia un terminale: senza spazi in coda, e una riga che
+        arriva fino al bordo prosegue nella successiva senza a capo (le cornici no)."""
+        with self._cond:
+            colonne, uscita = self.schermo.columns, ""
+            for y in range(max(0, r1), min(r2, self.schermo.lines - 1) + 1):
+                riga = self.schermo.buffer[y]
+                da, a = (c1 if y == r1 else 0), (min(c2, colonne) if y == r2 else colonne)
+                pezzo = "".join(riga[x].data for x in range(max(0, da), a))
+                bordo = riga[colonne - 1].data
+                continua = y < r2 and bordo != " " and not "\u2500" <= (bordo or "x") <= "\u259f"
+                uscita += pezzo if continua else pezzo.rstrip() + ("\n" if y < r2 else "")
+            return uscita
+
+    def parola(self, r, c):
+        """Colonne [inizio, fine) della parola sotto la cella; percorsi e indirizzi restano interi."""
+        with self._cond:
+            if not (0 <= r < self.schermo.lines and 0 <= c < self.schermo.columns):
+                return [c, c]
+            riga = self.schermo.buffer[r]
+            dentro = lambda x: riga[x].data == "" or riga[x].data.isalnum() or riga[x].data in "_-./~:@%+#?&="
+            if not dentro(c):
+                return [c, c + 1]
+            a = b = c
+            while a > 0 and dentro(a - 1):
+                a -= 1
+            while b < self.schermo.columns and dentro(b):
+                b += 1
+            return [a, b]
+
     def ridimensiona(self, colonne, righe):
         """Cambia la misura del client: tmux adatta la finestra e il programma si ridisegna."""
         with self._cond:

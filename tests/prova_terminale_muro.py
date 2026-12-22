@@ -21,7 +21,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import prova_visiva as pv  # noqa: E402  (ambiente isolato, sessioni di prova, funzione fine)
 
-from PySide6.QtCore import QMetaObject, QPoint, QUrl, Qt  # noqa: E402
+from PySide6.QtCore import QMetaObject, QPoint, QPointF, QUrl, Qt  # noqa: E402
 from PySide6.QtCore import QEvent  # noqa: E402
 from PySide6.QtGui import QGuiApplication, QKeyEvent  # noqa: E402
 from PySide6.QtQml import QQmlApplicationEngine  # noqa: E402
@@ -197,6 +197,51 @@ def main():
     indietro = modo()
     riceve("dopo la rotella si torna a scrivere", nome, "°")
     esito("rotella: entra ed esce dallo scorrimento", (indietro, modo()) == ("1", "0"), (indietro, modo()))
+
+    # 4a-ter. selezione con il mouse e copia
+    tmux("new-session", "-d", "-s", "testo",
+         "printf 'prima riga di testo\\nvedi ~/dev/ADER/file.py qui\\nterza è così\\n'; exec sleep 600")
+    attendi(lambda: "testo" in muro.nomi, 4)
+    radice.setProperty("ingrandito", "testo")
+    attendi(lambda: "terza" in "".join(muro.righePannello("testo")), 4)
+    attendi(lambda: False, 0.5)
+    vivo = radice.property("pannelloVivo")
+    # celle misurate dal disegno, non dal codice che si prova: la riga più larga dello schermo e le righe consecutive
+    righe_testo = sorted((i for i in vivo.childItems() if i.metaObject().className().startswith("QQuickText")), key=lambda i: i.y())
+    alta = righe_testo[1].y() - righe_testo[0].y()
+    larga = righe_testo[0].property("contentWidth") / muro._pannello[1].schermo.columns
+    def punto(riga, col):
+        return vivo.mapToScene(QPointF(col * larga, (riga + 0.5) * alta)).toPoint()
+    def trascina(a, b):
+        QTest.mousePress(finestra, Qt.LeftButton, Qt.NoModifier, punto(*a))
+        QTest.mouseMove(finestra, punto(*b))
+        attendi(lambda: False, 0.05)
+        QTest.mouseRelease(finestra, Qt.LeftButton, Qt.NoModifier, punto(*b))
+    def copiato():
+        app.clipboard().setText("vuoto")
+        premi(Qt.Key_C, "\x03", Qt.ControlModifier | Qt.ShiftModifier)
+        return app.clipboard().text()
+    trascina((0, 6), (0, 10))
+    esito("selezione: dentro una riga", copiato() == "riga", repr(app.clipboard().text()))
+    trascina((2, 5), (0, 6))
+    esito("selezione: più righe, trascinando all'indietro",
+          copiato() == "riga di testo\nvedi ~/dev/ADER/file.py qui\nterza", repr(app.clipboard().text()))
+    attendi(lambda: False, 0.2)
+    finestra.grabWindow().save(str(USCITA / "selezione.png"))
+    esito("selezione: Ctrl+Maiusc+C non interrompe", "testo" in tmux("list-sessions", "-F", "#{session_name}"))
+    attendi(lambda: False, 0.6)
+    QTest.mouseClick(finestra, Qt.LeftButton, Qt.NoModifier, punto(1, 10.5))
+    QTest.mouseDClick(finestra, Qt.LeftButton, Qt.NoModifier, punto(1, 10.5))
+    esito("doppio clic: percorso intero", copiato() == "~/dev/ADER/file.py", repr(app.clipboard().text()))
+    QTest.mousePress(finestra, Qt.LeftButton, Qt.NoModifier, punto(1, 10.5))
+    QTest.mouseRelease(finestra, Qt.LeftButton, Qt.NoModifier, punto(1, 10.5))
+    esito("triplo clic: riga intera", copiato() == "vedi ~/dev/ADER/file.py qui", repr(app.clipboard().text()))
+    attendi(lambda: False, 0.6)
+    QTest.mouseClick(finestra, Qt.LeftButton, Qt.NoModifier, punto(4, 3))
+    esito("un clic semplice toglie la selezione", copiato() == "vuoto")
+    riceve("resta al terminale dopo la selezione", "testo", "ç")
+    radice.setProperty("ingrandito", nome)
+    attendi(lambda: radice.property("pannelloNome") == nome, 3)
 
     # 4b. «+ Sessione»: la cartella è già quella della sessione su cui si è
     muro._dati[nome]["relativa"] = "GestionaleV3"
