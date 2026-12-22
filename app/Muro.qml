@@ -68,20 +68,37 @@ Window {
         // ---- pannello terminale dentro il muro: attivo solo sul riquadro ingrandito ----
         property string pannelloNome: ""
         property bool pannelloAttivo: false
-        property string righeVive: ""
+        property var righeVive: []
         property int richiestaFocus: 0
         TextMetrics { id: metriche; font.family: "monospace"; font.pixelSize: 12; text: "M" }
         function dimensioniPannello(w, h) {
-            return [Math.max(20, Math.floor((w - 16) / metriche.advanceWidth)),
-                    Math.max(5, Math.floor((h - 86) / metriche.height))]
+            return [Math.max(20, Math.floor(w / metriche.advanceWidth)),
+                    Math.max(5, Math.floor(h / metriche.height))]
+        }
+        // chi riceve i tasti: il terminale se è aperto, altrimenti il campo in basso
+        function daiFocus() {
+            if (azione !== "" || dialogoNuova) return
+            if (pannelloAttivo) richiestaFocus++
+            else if (destinatario() !== "") testoCampo.forceActiveFocus()
+            else radice.forceActiveFocus()
+        }
+        onDialogoNuovaChanged: if (!dialogoNuova) daiFocus()
+        Connections {
+            target: muro
+            function onNomiCambiati() {
+                // la sessione ingrandita non è più qui (chiusa, o altra scheda): si torna al muro
+                if (radice.ingrandito !== "" && muro.nomi.indexOf(radice.ingrandito) < 0) radice.ingrandito = ""
+                // una sola sessione: è subito un terminale a tutta finestra
+                if (muro.nomi.length === 1 && radice.ingrandito === "" && radice.trascinato === "") radice.ingrandito = muro.nomi[0]
+            }
         }
         function cambiaPannello() {
             if (pannelloNome !== "" && pannelloNome !== ingrandito) {
                 muro.chiudiPannello()
-                pannelloNome = ""; pannelloAttivo = false; righeVive = ""
+                pannelloNome = ""; pannelloAttivo = false; righeVive = []
             }
             if (ingrandito !== "" && !pannelloAttivo) {
-                var d = dimensioniPannello(scorr.width, scorr.height)
+                var d = dimensioniPannello(scorr.width - 16, scorr.height - 70)
                 pannelloAttivo = muro.apriPannello(ingrandito, d[0], d[1])
                 pannelloNome = pannelloAttivo ? ingrandito : ""
                 if (pannelloAttivo) richiestaFocus++
@@ -92,12 +109,21 @@ Window {
             interval: 60
             repeat: true
             running: radice.pannelloAttivo
-            onTriggered: radice.righeVive = muro.righePannello(radice.pannelloNome).join("\n")
+            onTriggered: radice.righeVive = muro.righePannello(radice.pannelloNome)
         }
         // traduce un tasto in ciò che un terminale riceve; "" = tasto non per il terminale (F11, ecc.)
         function sequenza(ev) {
             var k = ev.key, m = ev.modifiers
-            if (k === Qt.Key_Return || k === Qt.Key_Enter) return "\r"
+            // Maiusc, Alt e Ctrl sulle frecce, come in xterm: ESC [ 1 ; modificatore lettera
+            var mod = 1 + ((m & Qt.ShiftModifier) ? 1 : 0) + ((m & Qt.AltModifier) ? 2 : 0) + ((m & Qt.ControlModifier) ? 4 : 0)
+            if (mod > 1) {
+                var lettere = {}
+                lettere[Qt.Key_Up] = "A"; lettere[Qt.Key_Down] = "B"; lettere[Qt.Key_Right] = "C"
+                lettere[Qt.Key_Left] = "D"; lettere[Qt.Key_Home] = "H"; lettere[Qt.Key_End] = "F"
+                if (lettere[k]) return "\x1b[1;" + mod + lettere[k]
+            }
+            // Maiusc+Invio e Alt+Invio: a capo senza inviare
+            if (k === Qt.Key_Return || k === Qt.Key_Enter) return (m & (Qt.ShiftModifier | Qt.AltModifier)) ? "\x1b\r" : "\r"
             if (k === Qt.Key_Backspace) return "\x7f"
             if (k === Qt.Key_Tab) return "\t"
             if (k === Qt.Key_Backtab) return "\x1b[Z"
@@ -115,6 +141,8 @@ Window {
                 return String.fromCharCode(k - Qt.Key_A + 1)
             if (!(m & (Qt.ControlModifier | Qt.AltModifier)) && ev.text && ev.text.charCodeAt(0) >= 32)
                 return ev.text
+            if ((m & Qt.AltModifier) && !(m & Qt.ControlModifier) && ev.text && ev.text.charCodeAt(0) >= 32)
+                return "\x1b" + ev.text
             return ""
         }
         focus: true
@@ -290,7 +318,7 @@ Window {
             nomiAzione = [nome]
         }
         // «Annulla» è la scelta predefinita: Invio e Esc annullano, mai inviano
-        function annulla() { azione = ""; nomiAzione = []; verificheAzione = ""; if (destinatario() !== "") testoCampo.forceActiveFocus() }
+        function annulla() { azione = ""; nomiAzione = []; verificheAzione = ""; daiFocus() }
         function conferma() {
             var nomi = nomiAzione.slice()
             var a = azione
@@ -303,7 +331,7 @@ Window {
             }
             if (a === "gruppo") muro.eliminaScheda(nomi[0])
             selezione = ({})
-            if (destinatario() !== "") testoCampo.forceActiveFocus()
+            daiFocus()
         }
 
         readonly property int idxLingua: {
@@ -693,6 +721,7 @@ Window {
         // ---- campo di scrittura: sempre visibile in basso; scrive al destinatario ----
         Rectangle {
             id: campo
+            visible: !radice.pannelloAttivo     // con il terminale aperto si scrive lì
             z: 60
             x: 12
             y: radice.height - 72
@@ -750,7 +779,7 @@ Window {
                     anchors.right: parent.right
                     anchors.rightMargin: 8
                     anchors.verticalCenter: parent.verticalCenter
-                    text: radice.destinatario() !== "" ? radice.tn("write_to_short", radice.destinatario()) : ""
+                    text: radice.destinatario() !== "" ? radice.tnTesto("write_to_short", radice.destinatario()) : ""
                     color: "#5aa9ff"
                     font.pixelSize: 13
                     font.bold: true
@@ -758,6 +787,7 @@ Window {
             }
         }
         Row {
+            visible: !radice.pannelloAttivo
             z: 60
             x: radice.width - 12 - width
             y: radice.height - 70
@@ -765,12 +795,12 @@ Window {
             Bottone {
                 testo: "Esc"
                 attivo: radice.destinatario() !== ""
-                onPremuto: { muro.tasto(radice.destinatario(), "Escape"); testoCampo.forceActiveFocus() }
+                onPremuto: { muro.tasto(radice.destinatario(), "Escape"); radice.daiFocus() }
             }
             Bottone {
                 testo: "Ctrl-C"
                 attivo: radice.destinatario() !== ""
-                onPremuto: { muro.tasto(radice.destinatario(), "C-c"); testoCampo.forceActiveFocus() }
+                onPremuto: { muro.tasto(radice.destinatario(), "C-c"); radice.daiFocus() }
             }
         }
 
@@ -874,7 +904,7 @@ Window {
             x: 12
             y: 62
             width: radice.width - 24
-            height: radice.height - 62 - 84
+            height: radice.height - 62 - (radice.pannelloAttivo ? 26 : 84)
             contentWidth: width
             contentHeight: griglia.height
             clip: true
@@ -973,6 +1003,8 @@ Window {
                     return x - r.x >= r.w - 30 && y - r.y <= 30
                 }
 
+                function suXIngrandito(x, y) { return radice.ingrandito !== "" && x >= scorr.width - 30 && y <= 30 }
+
                 function riquadroSotto(x, y) {
                     if (radice.ingrandito !== "") return -1
                     for (var k = 0; k < radice.nTotale; k++) {
@@ -984,6 +1016,7 @@ Window {
 
                 onPressed: (mouse) => {
                     nomePremuto = ""; nomeCliccato = ""; suAvviso = false; nomeX = ""
+                    if (suXIngrandito(mouse.x, mouse.y)) { nomeX = radice.ingrandito; return }
                     var k = riquadroSotto(mouse.x, mouse.y)
                     if (k < 0) return
                     var nome = radice.visuale[k]
@@ -1003,7 +1036,7 @@ Window {
                 onPositionChanged: (mouse) => {
                     if (!pressed) {
                         var h = riquadroSotto(mouse.x, mouse.y)
-                        var x = h >= 0 && dentroX(h, mouse.x, mouse.y)
+                        var x = suXIngrandito(mouse.x, mouse.y) || (h >= 0 && dentroX(h, mouse.x, mouse.y))
                         var t = h >= 0 && !x && mouse.y - radice.rett(h).y <= 30 && !radice.inAllerta(h, mouse.x, mouse.y)
                         if (x !== suX) suX = x
                         if (t !== suTesta) suTesta = t
@@ -1022,9 +1055,9 @@ Window {
                     if (p !== radice.posto) radice.posto = p
                 }
 
-                // doppio clic: ingrandisce il riquadro; un altro doppio clic torna al muro
+                // doppio clic: ingrandisce il riquadro; un altro, sull'intestazione, torna al muro (sul testo del terminale no)
                 onDoubleClicked: (mouse) => {
-                    if (radice.ingrandito !== "") { radice.ingrandito = ""; return }
+                    if (radice.ingrandito !== "") { if (mouse.y <= 30 || !radice.pannelloAttivo) radice.ingrandito = ""; return }
                     var k = riquadroSotto(mouse.x, mouse.y)
                     if (k < 0) return
                     var nome = radice.visuale[k]
@@ -1056,14 +1089,15 @@ Window {
                         if (nome === "__segnaposto__") return
                     }
                     var passi = Math.round(wheel.angleDelta.y / 120) * 3
-                    if (passi !== 0) radice.scorri(nome, passi)
+                    if (passi !== 0 && radice.pannelloAttivo) muro.scorriPannello(nome, passi)
+                    else if (passi !== 0) radice.scorri(nome, passi)
                     wheel.accepted = true
                 }
 
                 onReleased: (mouse) => {
                     if (nomeX !== "") {
                         var kx = riquadroSotto(mouse.x, mouse.y)
-                        if (kx >= 0 && radice.visuale[kx] === nomeX && dentroX(kx, mouse.x, mouse.y)) radice.chiediChiudi(nomeX)
+                        if (suXIngrandito(mouse.x, mouse.y) || kx >= 0 && radice.visuale[kx] === nomeX && dentroX(kx, mouse.x, mouse.y)) radice.chiediChiudi(nomeX)
                         nomeX = ""
                         return
                     }
@@ -1090,8 +1124,7 @@ Window {
                     radice.annullaTrascinamento()
                     nomePremuto = ""
                     nomeCliccato = ""
-                    if (radice.pannelloAttivo && radice.ingrandito !== "") radice.richiestaFocus++
-                    else if (radice.destinatario() !== "") testoCampo.forceActiveFocus()
+                    radice.daiFocus()
                 }
             }
 
@@ -1248,39 +1281,47 @@ Window {
                             visible: attivo
                             clip: true
                             focus: attivo
-                            onAttivoChanged: if (attivo) forceActiveFocus()
-                            onWidthChanged: if (attivo) { var d = radice.dimensioniPannello(scorr.width, scorr.height); muro.ridimensionaPannello(tile.nome, d[0], d[1]) }
+                            onAttivoChanged: if (attivo) { radice.daiFocus(); misura.restart() }
+                            // i riquadri si ricreano quando nasce o muore una sessione: il terminale riprende i tasti
+                            Component.onCompleted: if (attivo) { radice.daiFocus(); misura.restart() }
+                            onWidthChanged: if (attivo) misura.restart()
+                            onHeightChanged: if (attivo) misura.restart()
+                            Timer {
+                                id: misura
+                                interval: 80
+                                onTriggered: if (pannello.attivo) {
+                                    var d = radice.dimensioniPannello(pannello.width, pannello.height)
+                                    muro.ridimensionaPannello(tile.nome, d[0], d[1])
+                                }
+                            }
                             Connections {
                                 target: radice
                                 function onRichiestaFocusChanged() { if (pannello.attivo) pannello.forceActiveFocus() }
                             }
-                            Text {
-                                anchors.fill: parent
-                                text: radice.righeVive
-                                verticalAlignment: Text.AlignBottom
-                                color: "#c9d1dc"
-                                font.family: "monospace"
-                                font.pixelSize: 12
-                                wrapMode: Text.NoWrap
+                            Repeater {
+                                model: pannello.attivo ? radice.righeVive.length : 0
+                                delegate: Text {
+                                    required property int index
+                                    y: index * metriche.height
+                                    text: radice.righeVive[index] || ""
+                                    textFormat: Text.RichText
+                                    color: "#c9d1dc"
+                                    font.family: "monospace"
+                                    font.pixelSize: 12
+                                    wrapMode: Text.NoWrap
+                                }
                             }
                             Keys.onPressed: (ev) => {
+                                if ((ev.key === Qt.Key_V && (ev.modifiers & Qt.ControlModifier) && (ev.modifiers & Qt.ShiftModifier))
+                                        || (ev.key === Qt.Key_Insert && (ev.modifiers & Qt.ShiftModifier))) {
+                                    muro.incollaPannello(tile.nome)
+                                    ev.accepted = true
+                                    return
+                                }
                                 var s = radice.sequenza(ev)
                                 if (s === "") { ev.accepted = false; return }
                                 muro.tastoPannello(tile.nome, s)
                                 ev.accepted = true
-                            }
-                            // uscita dallo zoom con il mouse: Esc va alla shell
-                            Rectangle {
-                                anchors.top: parent.top
-                                anchors.right: parent.right
-                                anchors.margins: 4
-                                width: lblMuro.width + 16
-                                height: 22
-                                radius: 6
-                                color: "#1f232b"
-                                border.color: "#2c313b"
-                                Text { id: lblMuro; anchors.centerIn: parent; text: "← muro"; color: "#c9d1dc"; font.pixelSize: 12 }
-                                MouseArea { anchors.fill: parent; onClicked: radice.ingrandito = "" }
                             }
                         }
 

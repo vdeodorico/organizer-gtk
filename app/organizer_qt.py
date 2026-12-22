@@ -718,10 +718,23 @@ class Muro(QObject):
             except OSError:
                 self.chiudiPannello()
 
+    @Slot(str)
+    def incollaPannello(self, nome):
+        if self._pannello and self._pannello[0] == nome:
+            try:
+                self._pannello[1].incolla(QGuiApplication.clipboard().text())
+            except OSError:
+                self.chiudiPannello()
+
+    @Slot(str, int)
+    def scorriPannello(self, nome, righe):
+        if self._pannello and self._pannello[0] == nome:
+            self._pannello[1].scorri(righe)
+
     @Slot(str, result="QVariant")
     def righePannello(self, nome):
         if self._pannello and self._pannello[0] == nome:
-            return self._pannello[1].righe()
+            return self._pannello[1].righe_html()
         return []
 
     @Slot(str, int, int)
