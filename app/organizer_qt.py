@@ -663,6 +663,21 @@ class Muro(QObject):
         """Il nome che avrà la sessione: gli spazi diventano «-» (vedi organizer.nome_da_testo)."""
         return org.nome_da_testo(testo)
 
+    @Slot(str, result=str)
+    def cartellaProposta(self, nome):
+        """Cartella già scritta in «+ Sessione»: quella della sessione su cui si è, altrimenti l'ultima usata."""
+        rel = (self._dati.get(nome) or {}).get("relativa")
+        if rel is not None:
+            return rel
+        try:
+            con = org.connetti()
+            try:
+                return org.ultima_cartella(con)
+            finally:
+                con.close()
+        except sqlite3.Error:
+            return ""
+
     @Slot(str, str, result=str)
     def nuovaSessione(self, nome, cartella):
         """Crea una sessione Claude dentro ~/dev (come «+ Sessione» della versione GTK).

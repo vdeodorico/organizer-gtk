@@ -20,7 +20,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import prova_visiva as pv  # noqa: E402  (ambiente isolato, sessioni di prova, funzione fine)
 
-from PySide6.QtCore import QUrl, Qt  # noqa: E402
+from PySide6.QtCore import QMetaObject, QUrl, Qt  # noqa: E402
 from PySide6.QtCore import QEvent  # noqa: E402
 from PySide6.QtGui import QGuiApplication, QKeyEvent  # noqa: E402
 from PySide6.QtQml import QQmlApplicationEngine  # noqa: E402
@@ -98,6 +98,16 @@ def main():
     visto = attendi(lambda: "hola" in (radice.property("righeVive") or ""), 8)
     esito("digitazione: «hola» compare nel pannello", visto)
 
+    # 3b. frecce e tasti speciali: la sessione di prova esegue «sleep», quindi il tty mostra (^[[A) ciò che riceve
+    for etichetta, chiave, atteso in (("su", Qt.Key_Up, "^[[A"), ("giù", Qt.Key_Down, "^[[B"),
+                                      ("destra", Qt.Key_Right, "^[[C"), ("sinistra", Qt.Key_Left, "^[[D"),
+                                      ("Canc", Qt.Key_Delete, "^[[3~"), ("Pag su", Qt.Key_PageUp, "^[[5~"),
+                                      ("Pag giù", Qt.Key_PageDown, "^[[6~")):
+        app.sendEvent(finestra, QKeyEvent(QEvent.KeyPress, chiave, Qt.NoModifier, ""))
+        app.sendEvent(finestra, QKeyEvent(QEvent.KeyRelease, chiave, Qt.NoModifier, ""))
+        arrivato = attendi(lambda: atteso in tmux("capture-pane", "-p", "-t", "=" + nome + ":"), 3)
+        esito(f"tasto {etichetta}: arriva alla sessione", arrivato, atteso)
+
     # immagine del muro con il pannello (per controllare il disegno)
     risultato = finestra.contentItem().grabToImage()
     attendi(lambda: False, 0.5)
@@ -107,6 +117,13 @@ def main():
     misura_dopo = tmux("display", "-p", "-t", "=" + nome + ":", "#{window_width}x#{window_height}")
     esito("dimensione sessione invariata", misura_prima == misura_dopo,
           f"prima={misura_prima} dopo={misura_dopo}")
+
+    # 4b. «+ Sessione»: la cartella è già quella della sessione su cui si è
+    muro._dati[nome]["relativa"] = "GestionaleV3"
+    QMetaObject.invokeMethod(radice, "apriNuova")
+    campo = finestra.findChild(QQuickItem, "cartellaNuova")
+    esito("nuova sessione: cartella già compilata", campo.property("text") == "GestionaleV3", campo.property("text"))
+    radice.setProperty("dialogoNuova", False)
 
     # 5. uscita dallo zoom: il pannello si chiude, la sessione resta viva
     radice.setProperty("ingrandito", "")

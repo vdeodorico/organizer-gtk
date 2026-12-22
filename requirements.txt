@@ -1,5 +1,7 @@
 # Versione Qt (consigliata): muro nativo con Qt Quick
 PySide6>=6.5
+# terminale nel riquadro ingrandito: senza pyte il pannello non si apre e frecce e tasti speciali non arrivano
+pyte>=0.8
 
 # Versione GTK (alternativa) usa i pacchetti di sistema, non pip:
 #   PyGObject, gir1.2-gtk-3.0, gir1.2-vte-2.91

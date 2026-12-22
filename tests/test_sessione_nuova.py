@@ -6,6 +6,7 @@ Ambiente isolato: socket tmux di prova e ~/dev temporanea. Le sessioni vere non 
 """
 import os
 import shutil
+import sqlite3
 import sys
 import tempfile
 import unittest
@@ -99,6 +100,37 @@ class NuovaSessione(unittest.TestCase):
     def test_nome_con_spazio_rifiutato_se_non_convertito(self):
         with self.assertRaisesRegex(ValueError, "nome non valido"):
             org.nuova_sessione("con spazio", "", esterna=False)
+
+
+class UltimaCartella(unittest.TestCase):
+    def setUp(self):
+        self.base = Path(tempfile.mkdtemp(prefix="organizer-ultima-")).resolve()
+        self.addCleanup(shutil.rmtree, self.base, True)
+        (self.base / "dev" / "GestionaleV3").mkdir(parents=True)
+        p = mock.patch.object(org, "ROOT", self.base / "dev")
+        p.start()
+        self.addCleanup(p.stop)
+        self.con = sqlite3.connect(":memory:")
+        self.con.row_factory = sqlite3.Row
+        self.con.executescript(org.SCHEMA_TERMINALI)
+        self.addCleanup(self.con.close)
+
+    def usa(self, nome, cartella, quando):
+        self.con.execute("INSERT INTO terminali VALUES (?,?,?,?)", (nome, str(cartella), "sid", quando))
+
+    def test_nessun_terminale(self):
+        self.assertEqual(org.ultima_cartella(self.con), "")
+
+    def test_la_piu_recente_valida(self):
+        dev = self.base / "dev"
+        (dev / "ADER").mkdir()
+        self.usa("a", dev / "ADER", "2026-12-01 10:00:00")
+        self.usa("b", dev / "GestionaleV3", "2026-12-02 10:00:00")
+        # più recenti, ma da saltare: cartella sparita, fuori da ~/dev, ~/dev stessa
+        self.usa("c", dev / "Sparita", "2026-12-03 10:00:00")
+        self.usa("d", self.base, "2026-12-04 10:00:00")
+        self.usa("e", dev, "2026-12-05 10:00:00")
+        self.assertEqual(org.ultima_cartella(self.con), "GestionaleV3")
 
 
 if __name__ == "__main__":
