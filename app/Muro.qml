@@ -75,6 +75,26 @@ Window {
             return [Math.max(20, Math.floor(w / metriche.advanceWidth)),
                     Math.max(5, Math.floor(h / metriche.height))]
         }
+        // ---- selezione del testo nel terminale: celle [riga, colonna], colonna finale esclusa ----
+        property Item pannelloVivo: null
+        property var selInizio: null
+        property var selFine: null
+        property string selTesto: ""
+        // le due estremità in ordine di lettura; null = nessuna selezione
+        readonly property var sel: {
+            var a = selInizio, b = selFine
+            if (!a || !b || (a[0] === b[0] && a[1] === b[1])) return null
+            return (a[0] < b[0] || (a[0] === b[0] && a[1] < b[1])) ? [a[0], a[1], b[0], b[1]] : [b[0], b[1], a[0], a[1]]
+        }
+        function testoSel() { return sel ? muro.testoPannello(pannelloNome, sel[0], sel[1], sel[2], sel[3]) : "" }
+        function togliSel() { selInizio = null; selFine = null; selTesto = "" }
+        function fineSel() { selTesto = testoSel(); muro.copia(selTesto, true) }
+        // cella sotto un punto della griglia; meta: il confine fra due celle più vicino, per trascinare
+        function cella(x, y, meta) {
+            var p = pannelloVivo.mapFromItem(griglia, x, y), d = dimensioniPannello(pannelloVivo.width, pannelloVivo.height)
+            return [Math.max(0, Math.min(d[1] - 1, Math.floor(p.y / metriche.height))),
+                    Math.max(0, Math.min(d[0], Math.floor(p.x / metriche.advanceWidth + (meta ? 0.5 : 0))))]
+        }
         // chi riceve i tasti: il terminale se è aperto, altrimenti il campo in basso
         function daiFocus() {
             if (azione !== "" || dialogoNuova) return
@@ -104,12 +124,16 @@ Window {
                 if (pannelloAttivo) richiestaFocus++
             }
         }
-        onIngranditoChanged: cambiaPannello()
+        onIngranditoChanged: { togliSel(); cambiaPannello() }
         Timer {
             interval: 60
             repeat: true
             running: radice.pannelloAttivo
-            onTriggered: radice.righeVive = muro.righePannello(radice.pannelloNome)
+            onTriggered: {
+                radice.righeVive = muro.righePannello(radice.pannelloNome)
+                // il testo sotto l'evidenziazione è cambiato: si toglie quella, ma il testo scelto resta copiabile
+                if (radice.sel && !presa.selezionando && radice.testoSel() !== radice.selTesto) { radice.selInizio = null; radice.selFine = null }
+            }
         }
         // traduce un tasto in ciò che un terminale riceve; "" = tasto non per il terminale (F11, ecc.)
         function sequenza(ev) {
@@ -987,12 +1011,16 @@ Window {
                 z: 50
                 acceptedButtons: Qt.LeftButton
                 hoverEnabled: true
-                cursorShape: radice.trascinato !== "" ? Qt.ClosedHandCursor : (suX ? Qt.PointingHandCursor : (suTesta ? Qt.OpenHandCursor : Qt.ArrowCursor))
+                cursorShape: radice.trascinato !== "" ? Qt.ClosedHandCursor : (suX ? Qt.PointingHandCursor : (suTesta ? Qt.OpenHandCursor : (suTesto ? Qt.IBeamCursor : Qt.ArrowCursor)))
+                property bool suTesto: false        // il puntatore è sul testo del terminale
                 property bool suTesta: false        // il puntatore è su un'intestazione: da lì si trascina
                 property bool suX: false            // il puntatore è sulla X di chiusura
                 property string nomePremuto: ""     // riquadro da trascinare (solo dall'intestazione)
                 property string nomeCliccato: ""    // riquadro toccato (per selezionarlo)
                 property bool suAvviso: false
+                property bool selezionando: false   // si sta trascinando sul testo del terminale
+                property double ultimoDoppio: 0     // per il triplo clic
+                function suTerminale(x, y) { return radice.pannelloAttivo && radice.pannelloVivo !== null && radice.ingrandito !== "" && y > 30 }
                 property string nomeX: ""           // X di chiusura premuta su questo riquadro
                 property real premX: 0
                 property real premY: 0
@@ -1017,6 +1045,21 @@ Window {
                 onPressed: (mouse) => {
                     nomePremuto = ""; nomeCliccato = ""; suAvviso = false; nomeX = ""
                     if (suXIngrandito(mouse.x, mouse.y)) { nomeX = radice.ingrandito; return }
+                    if (suTerminale(mouse.x, mouse.y)) {
+                        radice.togliSel()
+                        if (Date.now() - ultimoDoppio < 400) {      // triplo clic: tutta la riga
+                            ultimoDoppio = 0
+                            var rr = radice.cella(mouse.x, mouse.y, false)[0]
+                            radice.selInizio = [rr, 0]
+                            radice.selFine = [rr, radice.dimensioniPannello(radice.pannelloVivo.width, 0)[0]]
+                            radice.fineSel()
+                            return
+                        }
+                        selezionando = true
+                        radice.selInizio = radice.cella(mouse.x, mouse.y, true)
+                        radice.selFine = radice.selInizio
+                        return
+                    }
                     var k = riquadroSotto(mouse.x, mouse.y)
                     if (k < 0) return
                     var nome = radice.visuale[k]
@@ -1034,7 +1077,9 @@ Window {
                 }
 
                 onPositionChanged: (mouse) => {
+                    if (selezionando) { if (radice.pannelloVivo) radice.selFine = radice.cella(mouse.x, mouse.y, true); return }
                     if (!pressed) {
+                        suTesto = suTerminale(mouse.x, mouse.y)
                         var h = riquadroSotto(mouse.x, mouse.y)
                         var x = suXIngrandito(mouse.x, mouse.y) || (h >= 0 && dentroX(h, mouse.x, mouse.y))
                         var t = h >= 0 && !x && mouse.y - radice.rett(h).y <= 30 && !radice.inAllerta(h, mouse.x, mouse.y)
@@ -1057,6 +1102,16 @@ Window {
 
                 // doppio clic: ingrandisce il riquadro; un altro, sull'intestazione, torna al muro (sul testo del terminale no)
                 onDoubleClicked: (mouse) => {
+                    if (suTerminale(mouse.x, mouse.y)) {            // doppio clic sul testo: la parola
+                        selezionando = false
+                        ultimoDoppio = Date.now()
+                        var cl = radice.cella(mouse.x, mouse.y, false)
+                        var pa = muro.parolaPannello(radice.pannelloNome, cl[0], cl[1])
+                        radice.selInizio = [cl[0], pa[0]]
+                        radice.selFine = [cl[0], pa[1]]
+                        radice.fineSel()
+                        return
+                    }
                     if (radice.ingrandito !== "") { if (mouse.y <= 30 || !radice.pannelloAttivo) radice.ingrandito = ""; return }
                     var k = riquadroSotto(mouse.x, mouse.y)
                     if (k < 0) return
@@ -1069,9 +1124,9 @@ Window {
 
                 onCanceled: {
                     radice.annullaTrascinamento()
-                    nomePremuto = ""; nomeCliccato = ""
+                    nomePremuto = ""; nomeCliccato = ""; selezionando = false
                 }
-                onExited: { suTesta = false; suX = false; radice.sotto = "" }
+                onExited: { suTesta = false; suTesto = false; suX = false; radice.sotto = "" }
 
                 // rotella: scorre il testo del riquadro sotto il puntatore (su = più vecchie righe)
                 onWheel: (wheel) => {
@@ -1089,12 +1144,13 @@ Window {
                         if (nome === "__segnaposto__") return
                     }
                     var passi = Math.round(wheel.angleDelta.y / 120) * 3
-                    if (passi !== 0 && radice.pannelloAttivo) muro.scorriPannello(nome, passi)
+                    if (passi !== 0 && radice.pannelloAttivo) { radice.togliSel(); muro.scorriPannello(nome, passi) }
                     else if (passi !== 0) radice.scorri(nome, passi)
                     wheel.accepted = true
                 }
 
                 onReleased: (mouse) => {
+                    if (selezionando) { selezionando = false; radice.fineSel(); radice.daiFocus(); return }
                     if (nomeX !== "") {
                         var kx = riquadroSotto(mouse.x, mouse.y)
                         if (suXIngrandito(mouse.x, mouse.y) || kx >= 0 && radice.visuale[kx] === nomeX && dentroX(kx, mouse.x, mouse.y)) radice.chiediChiudi(nomeX)
@@ -1281,9 +1337,9 @@ Window {
                             visible: attivo
                             clip: true
                             focus: attivo
-                            onAttivoChanged: if (attivo) { radice.daiFocus(); misura.restart() }
+                            onAttivoChanged: if (attivo) { radice.pannelloVivo = pannello; radice.daiFocus(); misura.restart() }
                             // i riquadri si ricreano quando nasce o muore una sessione: il terminale riprende i tasti
-                            Component.onCompleted: if (attivo) { radice.daiFocus(); misura.restart() }
+                            Component.onCompleted: if (attivo) { radice.pannelloVivo = pannello; radice.daiFocus(); misura.restart() }
                             onWidthChanged: if (attivo) misura.restart()
                             onHeightChanged: if (attivo) misura.restart()
                             Timer {
@@ -1297,6 +1353,23 @@ Window {
                             Connections {
                                 target: radice
                                 function onRichiestaFocusChanged() { if (pannello.attivo) pannello.forceActiveFocus() }
+                            }
+                            // evidenziazione della selezione, una striscia per riga
+                            Repeater {
+                                model: pannello.attivo && radice.sel ? radice.sel[2] - radice.sel[0] + 1 : 0
+                                delegate: Rectangle {
+                                    required property int index
+                                    readonly property var s: radice.sel || [0, 0, 0, 0]
+                                    readonly property int da: index === 0 ? s[1] : 0
+                                    readonly property int a: index === s[2] - s[0] ? s[3] : Math.floor(pannello.width / metriche.advanceWidth)
+                                    z: 1
+                                    x: da * metriche.advanceWidth
+                                    y: (s[0] + index) * metriche.height
+                                    width: Math.max(0, a - da) * metriche.advanceWidth
+                                    height: metriche.height
+                                    color: "#5aa9ff"
+                                    opacity: 0.4
+                                }
                             }
                             Repeater {
                                 model: pannello.attivo ? radice.righeVive.length : 0
@@ -1318,8 +1391,14 @@ Window {
                                     ev.accepted = true
                                     return
                                 }
+                                if (ev.key === Qt.Key_C && (ev.modifiers & Qt.ControlModifier) && (ev.modifiers & Qt.ShiftModifier)) {
+                                    muro.copia(radice.selTesto, false)      // senza selezione non fa nulla: non interrompe Claude
+                                    ev.accepted = true
+                                    return
+                                }
                                 var s = radice.sequenza(ev)
                                 if (s === "") { ev.accepted = false; return }
+                                radice.togliSel()
                                 muro.tastoPannello(tile.nome, s)
                                 ev.accepted = true
                             }

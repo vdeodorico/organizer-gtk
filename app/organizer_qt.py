@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 
 from PySide6.QtCore import Property, QObject, QTimer, QUrl, Signal, Slot
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QClipboard, QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 
 HERE = Path(__file__).resolve().parent
@@ -725,6 +725,26 @@ class Muro(QObject):
                 self._pannello[1].incolla(QGuiApplication.clipboard().text())
             except OSError:
                 self.chiudiPannello()
+
+    @Slot(str, int, int, int, int, result=str)
+    def testoPannello(self, nome, r1, c1, r2, c2):
+        if self._pannello and self._pannello[0] == nome:
+            return self._pannello[1].testo(r1, c1, r2, c2)
+        return ""
+
+    @Slot(str, int, int, result="QVariant")
+    def parolaPannello(self, nome, r, c):
+        if self._pannello and self._pannello[0] == nome:
+            return self._pannello[1].parola(r, c)
+        return [c, c]
+
+    @Slot(str, bool)
+    def copia(self, testo, primaria):
+        """primaria: la selezione di X11 (si incolla col tasto centrale); altrimenti gli appunti."""
+        appunti = QGuiApplication.clipboard()
+        if not testo or (primaria and not appunti.supportsSelection()):
+            return
+        appunti.setText(testo, QClipboard.Mode.Selection if primaria else QClipboard.Mode.Clipboard)
 
     @Slot(str, int)
     def scorriPannello(self, nome, righe):
