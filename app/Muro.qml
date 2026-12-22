@@ -514,7 +514,7 @@ Window {
             erroreNuova = ""
             dialogoNuova = true
             nomeNuova.text = ""
-            cartellaNuova.text = ""
+            cartellaNuova.text = muro.cartellaProposta(destinatario())
             nomeNuova.forceActiveFocus()
         }
         function creaNuova() {
@@ -582,6 +582,7 @@ Window {
                         border.color: cartellaNuova.activeFocus ? "#8cc4ff" : "#2c313b"
                         TextInput {
                             id: cartellaNuova
+                            objectName: "cartellaNuova"
                             anchors.fill: parent
                             anchors.margins: 9
                             color: "#ffffff"

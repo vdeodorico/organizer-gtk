@@ -26,8 +26,8 @@ PORTA = 8787
 
 # Versione mostrata in tutte le interfacce e dal comando «organizer.py versione».
 # Va aumentata a ogni PR che cambia il comportamento.
-VERSIONE = "0.2.5"
-DATA_VERSIONE = "2026-12-20"
+VERSIONE = "0.2.6"
+DATA_VERSIONE = "2026-12-22"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS eventi (
@@ -559,6 +559,15 @@ def cartella_da_testo(testo):
     if testo == "~" or testo.startswith("~/"):
         testo = str(Path.home()) + testo[1:]
     return testo
+
+
+def ultima_cartella(con):
+    """Cartella (relativa a ~/dev) del terminale usato per ultimo; "" se non ce n'è una che esista ancora."""
+    for riga in con.execute("SELECT cartella FROM terminali ORDER BY aggiornato DESC"):
+        rel = _relativa(riga["cartella"])
+        if rel and (ROOT / rel).is_dir():
+            return rel
+    return ""
 
 
 def nuova_sessione(nome, rel, esterna=True):
